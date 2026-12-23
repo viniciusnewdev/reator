@@ -1,0 +1,8 @@
+# Preferências de quem usa
+reator.ini
+
+# O programa pronto vai na página de versões (Releases)
+*.exe
+
+# Anotações internas
+docs/

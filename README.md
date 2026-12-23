@@ -1,0 +1,52 @@
+# Reator
+
+Um medidor de PC que cabe em uma linha: uso da CPU, da GPU e da memória, FPS do jogo, bateria dos aparelhos sem fio e o mudo do Discord. Fica por cima de tudo, em uma faixa de 26 pixels de altura.
+
+![O Reator abrindo, com os números mudando, e fechando](imagens/reator.png)
+
+A luz muda de cor conforme o PC trabalha: azul quando está tranquilo, laranja e vermelha quando aperta.
+
+## Baixar
+
+**[Baixar o Reator.exe](https://github.com/viniciusnewdev/reator/releases/latest/download/Reator.exe)** (Windows 10 ou 11, 64 bits)
+
+Não tem instalador: coloque o arquivo em uma pasta sua e abra. As preferências ficam ao lado dele, em `reator.ini`.
+
+O programa não tem assinatura digital, que é paga. Por isso o Windows pode avisar que o aplicativo não é reconhecido. Para abrir mesmo assim, clique em **Mais informações** e depois em **Executar assim mesmo**. Se preferir, leia o código e [compile você mesmo](#compilar).
+
+## Usar
+
+- **Abrir e fechar a faixa:** clique na setinha.
+- **Mudar de lugar:** arraste. Ele lembra a posição.
+- **Escolher o que aparece:** clique com o botão direito, ou nos três pontinhos.
+
+<img src="imagens/ajustes.png" width="172" alt="Ajustes: ligar e desligar cada item, as animações e a abertura com o Windows">
+
+## Leve
+
+No meu PC (Ryzen 5 5600G), usa cerca de 0,25% de CPU e 37 MB de memória. Quando um jogo ou vídeo ocupa a tela inteira, a animação cai para metade dos quadros.
+
+Ele não acessa a internet. A bateria é lida só com perguntas, sem gravar nada nos aparelhos.
+
+## O que funciona em cada PC
+
+- **CPU, GPU e memória:** com qualquer processador ou placa que apareça no Gerenciador de Tarefas.
+- **FPS:** direto em placas AMD com o driver Adrenalin. Nas outras, precisa abrir como administrador, e **ainda não foi testado com NVIDIA nem Intel**.
+- **Mudo do Discord:** com o aplicativo do Discord para computador.
+- **Bateria:** depende do aparelho. Até agora, só o teclado Aula F75 foi testado de verdade. Há suporte ainda não testado para Logitech, Razer, SteelSeries, HyperX, VXE, ATK e Bluetooth.
+
+O que ele não consegue ler não aparece. A lista completa está em [COMPATIBILIDADE.md](COMPATIBILIDADE.md). Testou em outro aparelho? [Conte se funcionou](https://github.com/viniciusnewdev/reator/issues/new).
+
+## Compilar
+
+Não precisa instalar nada, porque o compilador já vem no Windows. Baixe o código e rode no PowerShell, dentro da pasta:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File compilar.ps1
+```
+
+## Créditos e licença
+
+Feito em C# com ajuda do Claude. Os protocolos de bateria vieram do [Battery Hub](https://github.com/battery-hub/battery-hub), e a ideia de aliviar durante os jogos, do [BatTray](https://github.com/MertBak/battray), como explico em [CREDITOS.md](CREDITOS.md).
+
+Licença [MIT](LICENSE): pode usar, mudar e compartilhar.
