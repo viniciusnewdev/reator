@@ -17,8 +17,9 @@ O programa não tem assinatura digital, que é paga. Por isso o Windows pode avi
 ## Usar
 
 - **Abrir e fechar a faixa:** clique na setinha.
-- **Mudar de lugar:** arraste. Ele lembra a posição.
-- **Escolher o que aparece:** clique com o botão direito, ou nos três pontinhos.
+- **Clicar no que está atrás:** passe o mouse por cima. A faixa fica quase transparente e o clique atravessa.
+- **Mudar de lugar:** arraste pela setinha. Ele lembra a posição.
+- **Escolher o que aparece:** clique nos três pontinhos, ou na setinha com o botão direito.
 
 <img src="imagens/ajustes.png" width="172" alt="Ajustes: ligar e desligar cada item, as animações e a abertura com o Windows">
 

@@ -66,7 +66,7 @@ class Reator : Form
     readonly bool[] avisado = new bool[3];
     readonly float[] chave = new float[Itens + 2];
     float passo;                         // 0 = fechada, 1 = aberta, em ritmo constante; "abre" é o mesmo com arranque e freio
-    float abre, ajuste, realce, larg, alt, alvoW, alvoH, mic, mudo;
+    float abre, ajuste, realce, larg, alt, alvoW, alvoH, mic, mudo, some;
     bool aberto, emAjustes, iniciaComWindows, semMovimento;
     volatile bool telaCheia;             // jogo ou vídeo ocupando o monitor inteiro
     PointF centro;                       // centro do reator fechado, em pixels da tela
@@ -184,6 +184,9 @@ class Reator : Form
 
     protected override void WndProc(ref Message m)
     {
+#if TESTE
+        if (m.Msg == 0x8001) { Rato = new Point(m.WParam.ToInt32(), m.LParam.ToInt32()); Acordar(); }
+#endif
         if (m.Msg == 0x219) lerBaterias.Set(); // aparelho conectado ou removido
         base.WndProc(ref m);
     }
@@ -219,6 +222,7 @@ class Reator : Form
         float dt = Math.Min(0.1f, (agora - ultimoTick) / 1000f);
         ultimoTick = agora;
 
+        Olhar();
         float destino = aberto ? 1 : 0;
         bool empurrando = passo != destino;
         if (empurrando)
@@ -228,6 +232,7 @@ class Reator : Form
         }
         bool mexe = empurrando | Ir(ref ajuste, emAjustes && aberto ? 1 : 0, dt, 13) | Ir(ref realce, sobre >= 0 ? 1 : 0, dt, 16)
             | Ir(ref mic, ligado[MIC] && discord.Estado >= 0 ? 1 : 0, dt, 14) | Ir(ref mudo, discord.Estado == 1 ? 1 : 0, dt, 18)
+            | Ir(ref some, atravessa ? 1 : 0, dt, 16)
             | Ir(ref larg, alvoW, dt, empurrando ? 45 : 14) | Ir(ref alt, alvoH, dt, 14);
         for (int i = 0; i < chave.Length; i++) mexe |= Ir(ref chave[i], Marcado(i) ? 1 : 0, dt, 16);
         bool parado = semMovimento, mudou = mexe || arrastando;
@@ -250,7 +255,7 @@ class Reator : Form
             Mostrar();
             sobreAntes = sobre; fpsAntes = fps; bateriasAntes = baterias; ultimoDesenho = agora;
         }
-        int ritmo = mexe || arrastando ? 15 : parado ? 250 : telaCheia ? 66 : 33; // em jogo, metade dos quadros
+        int ritmo = mexe || arrastando ? 15 : atravessa ? 33 : parado ? 250 : telaCheia ? 66 : 33; // em jogo, metade dos quadros
         if (relogio.Interval != ritmo) relogio.Interval = ritmo;
     }
 
@@ -666,10 +671,38 @@ class Reator : Form
             if (arrastando) centro = Prender(new PointF(inicioCentro.X + dx, inicioCentro.Y + dy));
             return;
         }
-        int novo = Achar(e.Location);
-        if (novo == CORPO) novo = -1;
-        if (novo != sobre) { sobre = novo; Cursor = novo >= 0 ? Cursors.Hand : Cursors.Default; Acordar(); }
+        Olhar();
     }
+
+    // Com o mouse em cima, a faixa fica quase transparente e o clique vai para o que está atrás dela.
+    // Só a setinha e os três pontinhos continuam clicáveis. Nos ajustes, o painel todo funciona normalmente.
+    bool atravessa, clicou;
+    Point ondeClicou;
+
+    void Olhar()
+    {
+        if (apertado) return;
+        Point m = Rato;
+        int id = Achar(new Point(m.X - janela.X, m.Y - janela.Y));
+        // depois de um clique, continua visível até o mouse andar um pouco: dá tempo de ler o que abriu
+        if (id < 0 || Math.Abs(m.X - ondeClicou.X) + Math.Abs(m.Y - ondeClicou.Y) > 12 * S) clicou = false;
+        bool passa = id == CORPO && !clicou && !emAjustes && ajuste < 0.01f && passo == (aberto ? 1 : 0);
+        if (passa != atravessa)
+        {
+            atravessa = passa;
+            int estilo = GetWindowLong(Handle, -20);
+            SetWindowLong(Handle, -20, passa ? estilo | 0x20 : estilo & ~0x20); // 0x20 = o mouse não enxerga a janela
+            Acordar();
+        }
+        if (id == CORPO) id = -1;
+        if (id != sobre) { sobre = id; Cursor = id >= 0 ? Cursors.Hand : Cursors.Default; Acordar(); }
+    }
+
+#if TESTE
+    Point Rato = new Point(-999, -999);  // o teste informa a posição, sem mexer no mouse de verdade
+#else
+    static Point Rato { get { return Cursor.Position; } }
+#endif
 
     protected override void OnMouseLeave(EventArgs e) { if (sobre >= 0) { sobre = -1; Acordar(); } }
 
@@ -678,10 +711,11 @@ class Reator : Form
         if (e.Button == MouseButtons.Right) { aberto = emAjustes = true; Acordar(); return; }
         if (e.Button != MouseButtons.Left || !apertado) return;
         apertado = false;
+        clicou = true; ondeClicou = Rato;
         if (arrastando) { arrastando = false; Salvar(); return; }
         int id = Achar(e.Location);
         if (id == SETA && emAjustes) emAjustes = false;
-        else if (id == SETA || id == CORPO && !aberto) aberto = !aberto;
+        else if (id == SETA) aberto = !aberto;
         else if (id == AJUSTES) emAjustes = !emAjustes;
         else if (id == SAIR) { Close(); return; }
         else if (id == INICIAR) MudarInicio();
@@ -780,7 +814,7 @@ class Reator : Form
     {
         g.Flush(FlushIntention.Sync);
         var pos = new Par(janela.X, janela.Y); var tam = new Par(janela.Width, janela.Height); var zero = new Par(0, 0);
-        int mistura = 0x01FF0000; // usa a transparência de cada pixel
+        int mistura = 0x01000000 | (int)(255 * (1 - 0.82f * some)) << 16; // transparência de cada pixel, vezes a da faixa toda
         UpdateLayeredWindow(Handle, IntPtr.Zero, ref pos, ref tam, dc, ref zero, 0, ref mistura, 2);
     }
 
@@ -788,6 +822,7 @@ class Reator : Form
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Canto c);
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+    [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
 
     // Só conta se for no monitor em que o Reator está.
