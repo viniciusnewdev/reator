@@ -50,8 +50,8 @@ class Reator : Form
     readonly bool[] ligado = { true, true, true, true, true, true, false, true };
 
     // ---------- medidas de desenho, em pixels a 100% ----------
-    const float Alt = 26, LinhaAj = 24, LargAj = 184;
-    const float LargMax = 640, AltMax = 360, Seletor = 28;
+    const float Alt = 26, LinhaAj = 24, LargAj = 194;
+    const float LargMax = 640, AltMax = 400, Curva = 7, Seletor = 28;
 
     // ---------- estado ----------
     readonly Medidor medidor = new Medidor();
@@ -66,9 +66,10 @@ class Reator : Form
     readonly bool[] avisado = new bool[3];
     readonly float[] chave = new float[Itens + 2];
     float abre, impulso;                 // 0 = fechada, 1 = aberta; anda como uma mola e passa um pouco do ponto ao abrir
-    bool fixo;                           // presa na tela: sempre aberta, não arrasta e não muda de tamanho com o mouse
-    float preso, direita, inteira;       // preso = 0 móvel, 1 fixo; direita = borda que fica parada (0 = a esquerda); inteira = largura da linha
-    float alvoInteira;
+    bool fixo;                           // encaixada na borda de cima do monitor: sempre aberta e não arrasta
+    int canto = -1;                      // onde ela encaixa: 0 esquerda, 1 centro, 2 direita (-1 = o mais perto)
+    float preso, lado;                   // preso = 0 móvel, 1 encaixada; lado acompanha o canto
+    float sobraE, sobraD;                // curvas que ligam a faixa à borda do monitor, fora da largura dela
     float dicas;                         // setinha e três pontinhos: só existem com o mouse em cima
     float ajuste, realce, larg, alt, alvoW, alvoH, mic, mudo, some;
     bool aberto, emAjustes, iniciaComWindows, semMovimento, perto;
@@ -77,7 +78,7 @@ class Reator : Form
     float S = 1;
     int sobre = -1;                      // área sob o mouse
     readonly List<KeyValuePair<int, RectangleF>> areas = new List<KeyValuePair<int, RectangleF>>();
-    const int SETA = 100, AJUSTES = 101, INICIAR = 102, SAIR = 103, CORPO = 104, ANIMAR = 105, MOVEL = 106, FIXO = 107;
+    const int SETA = 100, AJUSTES = 101, INICIAR = 102, SAIR = 103, CORPO = 104, ANIMAR = 105, MOVEL = 106, FIXO = 107, CANTO = 108; // CANTO + 0, 1 ou 2
 
     readonly System.Windows.Forms.Timer relogio = new System.Windows.Forms.Timer();
     System.Threading.Timer leitor;
@@ -122,7 +123,7 @@ class Reator : Form
         semMovimento = !SystemInformation.IsMenuAnimationEnabled && !SystemInformation.IsMinimizeRestoreAnimationEnabled;
         Carregar();
         abre = aberto ? 1 : 0;
-        preso = fixo ? 1 : 0;
+        preso = fixo ? 1 : 0; lado = Math.Max(0, canto);
         for (int i = 0; i < chave.Length; i++) chave[i] = Marcado(i) ? 1 : 0;
 
         bandeja = new NotifyIcon { Text = "Reator", Icon = IconeBandeja(), Visible = true };
@@ -243,8 +244,8 @@ class Reator : Form
         bool mexe = abrindo | Ir(ref ajuste, emAjustes && aberto ? 1 : 0, dt, 13) | Ir(ref realce, sobre >= 0 ? 1 : 0, dt, 16)
             | Ir(ref mic, ligado[MIC] && discord.Estado >= 0 ? 1 : 0, dt, 14) | Ir(ref mudo, discord.Estado == 1 ? 1 : 0, dt, 18)
             | Ir(ref some, atravessa ? 1 : 0, dt, 16)
-            | Ir(ref dicas, perto ? 1 : 0, dt, 14) | Ir(ref preso, fixo ? 1 : 0, dt, 16)
-            | (!emAjustes && ajuste == 0 && Ir(ref inteira, alvoInteira, dt, 14)) | Ir(ref larg, alvoW, dt, abrindo ? 45 : 14) | Ir(ref alt, alvoH, dt, 14);
+            | Ir(ref dicas, perto ? 1 : 0, dt, 14) | Ir(ref preso, fixo ? 1 : 0, dt, 11) | Ir(ref lado, Math.Max(0, canto), dt, 11)
+            | Ir(ref larg, alvoW, dt, abrindo ? 45 : 14) | Ir(ref alt, alvoH, dt, 14);
         for (int i = 0; i < chave.Length; i++) mexe |= Ir(ref chave[i], Marcado(i) ? 1 : 0, dt, 16);
         bool parado = semMovimento, mudou = mexe || arrastando;
         for (int i = 0; i < 3; i++)
@@ -349,7 +350,7 @@ class Reator : Form
         return Mix(fechada, fimDaLinha - 1 + 30 * d, abre);
     }
 
-    float AlturaAlvo() { return emAjustes && aberto ? Alt + LinhasDeAjuste() * LinhaAj + Seletor + 17 : Alt; }
+    float AlturaAlvo() { return emAjustes && aberto ? Alt + LinhasDeAjuste() * LinhaAj + Seletor * (fixo ? 2 : 1) + 17 : Alt; }
 
     static float Mix(float a, float b, float t) { return a + (b - a) * t; }
 
@@ -358,36 +359,39 @@ class Reator : Form
     {
         var linha = new List<Trecho>();
         float fim = Montar(linha);
-        alvoW = LarguraAlvo(fim); alvoH = AlturaAlvo(); alvoInteira = fim - 1;
-        if (inteira == 0) inteira = alvoInteira;
+        alvoW = LarguraAlvo(fim); alvoH = AlturaAlvo();
         if (larg == 0) { larg = alvoW; alt = alvoH; }
 
         var a = Screen.FromPoint(Point.Round(centro)).WorkingArea;
-        float w = larg, h = alt;
-        janela = new Rectangle(
-            (int)Math.Round(Math.Max(a.Left, Math.Min(Esquerda(), a.Right - w * S))),
-            (int)Math.Round(Math.Max(a.Top, Math.Min(centro.Y - Alt / 2 * S, a.Bottom - h * S))),
-            (int)Math.Ceiling(w * S), (int)Math.Ceiling(h * S));
+        float w = (float)Math.Round(larg * S) / S, h = alt; // largura em pixels inteiros: encosta certinho na borda
+        // solta, fica onde foi deixada; encaixada, encosta no alto; no meio do caminho, desliza
+        float x = Mix(Math.Max(a.Left, Math.Min(centro.X - Alt / 2 * S, a.Right - w * S)), a.Left + (a.Width - w * S) * lado / 2, preso);
+        float y = Mix(Math.Max(a.Top, Math.Min(centro.Y - Alt / 2 * S, a.Bottom - h * S)), a.Top, preso);
+        sobraE = (float)Math.Round(Curva * preso * Math.Min(1, lado) * S) / S;
+        sobraD = (float)Math.Round(Curva * preso * Math.Min(1, 2 - lado) * S) / S;
+        janela = new Rectangle((int)Math.Round(x - sobraE * S), (int)Math.Round(y), (int)Math.Ceiling((sobraE + w + sobraD) * S - 0.01f), (int)Math.Ceiling(h * S));
 
         g.ResetTransform();
         g.ResetClip();
         g.SetClip(new Rectangle(0, 0, janela.Width, janela.Height));
         g.Clear(Color.Transparent);
         g.ScaleTransform(S, S);
+        g.TranslateTransform(sobraE, 0);
         areas.Clear();
         Area(CORPO, 0, 0, w, h);
 
-        using (var c = Caixa(0, 0, w, h, Mix(Alt / 2, 16, ajuste)))
+        using (var c = Contorno(w, h, Mix(Alt / 2, 16, ajuste)))
         using (var b = new SolidBrush(Fundo)) g.FillPath(b, c);
 
         Color cor = CorDaCarga();
         float meio = Alt / 2;
         DesenharNucleo(cor);
         Alerta(meio, meio);
+        bool noInicio = fixo && lado > 1;    // no canto direito, os pontinhos ficam longe do X das janelas
 
         // o texto só existe até a setinha: a faixa se abre como uma cortina
         var corte = g.Save();
-        g.SetClip(new RectangleF(0, 0, w - 8 - Mix(Mix(12, 21, abre), 23, preso) * dicas, h), CombineMode.Intersect);
+        g.SetClip(new RectangleF(0, 0, w - 8 - (noInicio ? 0 : Mix(Mix(12, 21, abre), 27, preso)) * dicas, h), CombineMode.Intersect);
         float texto = abre * (1 - ajuste);
         if (texto > 0.01f)
             foreach (var t in linha)
@@ -401,12 +405,15 @@ class Reator : Form
 
         if (texto > 0.5f && dicas > 0.01f)
         {
+            float onde = noInicio ? 9 : w - 28 + 9 * preso;
+            if (noInicio) using (var b = new SolidBrush(Alfa(Fundo, texto * dicas))) Disco(b, meio, meio, 11);
             using (var b = new SolidBrush(Alfa(sobre == AJUSTES ? Texto : Apagado, texto * dicas)))
-                for (int i = 0; i < 3; i++) Disco(b, w - 28 + 9 * preso + i * 4, meio, 1.1f);
-            Area(AJUSTES, w - 33 + 9 * preso, 0, fixo ? 24 : 17, Alt);
+                for (int i = 0; i < 3; i++) Disco(b, onde + i * 4, meio, 1.1f);
+            if (noInicio) Area(AJUSTES, 0, 0, Alt, Alt);
+            else Area(AJUSTES, w - 33 + 9 * preso, 0, fixo ? 24 : 17, Alt);
         }
         if (ajuste > 0.01f) DesenharAjustes(ajuste, w);
-        float seta = fixo ? ajuste : dicas;   // fixa, a setinha só serve para sair dos ajustes
+        float seta = fixo ? ajuste : Math.Max(ajuste, dicas); // encaixada, a setinha só serve para sair dos ajustes
         if (seta > 0.01f) DesenharSeta(w - 9 - 3 * ajuste, meio, seta);
     }
 
@@ -478,8 +485,10 @@ class Reator : Form
             {
                 using (var pen = new Pen(Alfa(Apagado, a * 0.25f))) g.DrawLine(pen, 13, y + 4, w - 13, y + 4);
                 y += 8;
-                DesenharSeletor(y + 2, w, a);
+                DesenharSeletor(y + 2, w, a, new[] { "Móvel", "Fixo" }, preso, fixo ? 1 : 0, MOVEL);
                 y += Seletor;
+                if (preso > 0.01f) DesenharSeletor(y + 2, w, a * preso, new[] { "Esquerda", "Centro", "Direita" }, lado, canto, CANTO);
+                y += Seletor * preso;
             }
             int id = i < Itens ? i : i == Itens ? ANIMAR : i == Itens + 1 ? INICIAR : SAIR;
             if (sobre == id && emAjustes)
@@ -494,21 +503,38 @@ class Reator : Form
         g.Restore(corte);
     }
 
-    // Móvel | Fixo
-    void DesenharSeletor(float y, float w, float a)
+    // Botões lado a lado; a marca desliza até o escolhido.
+    void DesenharSeletor(float y, float w, float a, string[] nomes, float marca, int escolhido, int id)
     {
-        float meia = (w - 26) / 2, m = y + 11;
-        using (var c = Caixa(13, y, 2 * meia, 22, 7))
+        float parte = (w - 26) / nomes.Length, m = y + 11;
+        using (var c = Caixa(13, y, w - 26, 22, 7))
         using (var b = new SolidBrush(Alfa(Color.FromArgb(40, 40, 43), a))) g.FillPath(b, c);
-        using (var c = Caixa(15 + meia * preso, y + 2, meia - 4, 18, 5.5f))
+        using (var c = Caixa(15 + parte * marca, y + 2, parte - 4, 18, 5.5f))
         using (var b = new SolidBrush(Alfa(Color.FromArgb(99, 99, 102), a))) g.FillPath(b, c);
-        for (int i = 0; i < 2; i++)
+        for (int i = 0; i < nomes.Length; i++)
         {
-            string nome = i == 0 ? "Móvel" : "Fixo";
-            float x = 13 + meia * i;
-            Escrever(nome, fTexto, Alfa(fixo == (i == 1) || sobre == MOVEL + i ? Texto : Apagado, a), x + (meia - Medida(nome, fTexto)) / 2, m);
-            if (emAjustes) Area(MOVEL + i, x, y, meia, 22);
+            float x = 13 + parte * i;
+            Escrever(nomes[i], fTexto, Alfa(escolhido == i || sobre == id + i ? Texto : Apagado, a), x + (parte - Medida(nomes[i], fTexto)) / 2, m);
+            if (emAjustes) Area(id + i, x, y, parte, 22);
         }
+    }
+
+    // Solta é uma cápsula. Encaixada, o alto fica reto e se abre em curva para os lados, como se a faixa saísse do monitor.
+    GraphicsPath Contorno(float w, float h, float r)
+    {
+        float alto = r * (1 - preso), e = r * Mix(1, Math.Min(1, lado), preso), d = r * Mix(1, Math.Min(1, 2 - lado), preso);
+        var p = new GraphicsPath();
+        if (sobraE > 0.1f) p.AddArc(-2 * sobraE, 0, 2 * sobraE, 2 * sobraE, 270, 90);
+        // o contorno desce pela esquerda, passa por baixo e sobe pela direita
+        else if (alto > 0.1f) p.AddArc(0, 0, 2 * alto, 2 * alto, 270, -90);
+        else p.AddLine(0, 0, 0, 1);
+        if (e > 0.1f) p.AddArc(0, h - 2 * e, 2 * e, 2 * e, 180, -90); else p.AddLine(0, h, 1, h);
+        if (d > 0.1f) p.AddArc(w - 2 * d, h - 2 * d, 2 * d, 2 * d, 90, -90); else p.AddLine(w - 1, h, w, h);
+        if (sobraD > 0.1f) p.AddArc(w, 0, 2 * sobraD, 2 * sobraD, 180, 90);
+        else if (alto > 0.1f) p.AddArc(w - 2 * alto, 0, 2 * alto, 2 * alto, 0, -90);
+        else p.AddLine(w, 1, w, 0);
+        p.CloseFigure();
+        return p;
     }
 
     // Aponta para fora quando recolhida, para dentro quando aberta e para cima nos ajustes.
@@ -615,7 +641,7 @@ class Reator : Form
 
     int Achar(Point p)
     {
-        float x = p.X / S, y = p.Y / S; int achou = -1;
+        float x = p.X / S - sobraE, y = p.Y / S; int achou = -1;
         foreach (var a in areas) if (a.Value.Contains(x, y) && (achou < 0 || achou == CORPO)) achou = a.Key;
         return achou;
     }
@@ -634,7 +660,7 @@ class Reator : Form
         if (apertado)
         {
             Point m = Rato; int dx = m.X - inicioMouse.X, dy = m.Y - inicioMouse.Y;
-            if (!arrastando && !fixo && dx * dx + dy * dy > 25) { arrastando = true; Acordar(); }
+            if (!arrastando && !fixo && preso == 0 && dx * dx + dy * dy > 25) { arrastando = true; Acordar(); }
             if (arrastando) centro = Prender(new PointF(inicioCentro.X + dx, inicioCentro.Y + dy));
             return;
         }
@@ -687,7 +713,8 @@ class Reator : Form
         else if (id == AJUSTES) emAjustes = !emAjustes;
         else if (id == SAIR) { Close(); return; }
         else if (id == INICIAR) MudarInicio();
-        else if (id == MOVEL || id == FIXO) Prender(id == FIXO);
+        else if (id == MOVEL || id == FIXO) Encaixar(id == FIXO);
+        else if (id >= CANTO && id < CANTO + 3) canto = id - CANTO;
         else if (id == ANIMAR) semMovimento = !semMovimento;
         else if (id >= 0 && id < Itens)
         {
@@ -699,22 +726,18 @@ class Reator : Form
         Acordar();
     }
 
-    float Esquerda() { return fixo && direita > 0 ? direita - inteira * S : centro.X - Alt / 2 * S; }
-
-    // Prende onde a faixa está. Do lado direito da tela, é a borda direita que não se mexe.
-    void Prender(bool prender)
+    // A posição de quando estava solta continua guardada em "centro", e é para lá que ela volta.
+    void Encaixar(bool sim)
     {
-        if (prender == fixo) return;
+        if (sim && canto < 0) canto = MaisPerto();
+        if (sim && preso == 0) lado = canto;
+        fixo = sim;
+    }
+
+    int MaisPerto()
+    {
         var a = Screen.FromPoint(Point.Round(centro)).WorkingArea;
-        if (prender)
-        {
-            inteira = alvoInteira;
-            float x = Math.Max(a.Left, Math.Min(Esquerda(), a.Right - inteira * S));
-            centro.X = x + Alt / 2 * S;
-            direita = x + inteira * S / 2 > a.Left + a.Width / 2 ? x + inteira * S : 0;
-        }
-        else centro.X = Esquerda() + Alt / 2 * S;
-        fixo = prender;
+        return Math.Max(0, Math.Min(2, (int)(3 * (centro.X - a.Left) / a.Width)));
     }
 
     PointF Prender(PointF p)
@@ -754,15 +777,15 @@ class Reator : Form
             else if (p[0] == "animar") semMovimento = v == 0;
             else if (p[0] == "aberto") aberto = v != 0;
             else if (p[0] == "fixo") fixo = v != 0;
-            else if (p[0] == "direita") direita = v;
+            else if (p[0] == "canto") canto = Math.Max(-1, Math.Min(2, v));
         }
-        if (fixo) aberto = true;
         centro = Prender(centro);
+        if (fixo) { aberto = true; Encaixar(true); }
     }
 
     void Salvar()
     {
-        var l = new List<string> { "x=" + (int)centro.X, "y=" + (int)centro.Y, "aberto=" + (aberto ? 1 : 0), "animar=" + (semMovimento ? 0 : 1), "fixo=" + (fixo ? 1 : 0), "direita=" + (int)Math.Round(direita) };
+        var l = new List<string> { "x=" + (int)centro.X, "y=" + (int)centro.Y, "aberto=" + (aberto ? 1 : 0), "animar=" + (semMovimento ? 0 : 1), "fixo=" + (fixo ? 1 : 0), "canto=" + canto };
         for (int i = 0; i < Itens; i++) l.Add(Chaves[i] + "=" + (ligado[i] ? 1 : 0));
         try { File.WriteAllLines(Arquivo, l.ToArray()); }
         catch (IOException) { }
@@ -813,18 +836,21 @@ class Reator : Form
     void Esmaecer()
     {
         if (some < 0.004f) return;
-        int fim = Math.Min(janela.Width, (int)((larg - Mix(Mix(15, 34, Math.Min(1, abre)), 25, preso)) * S)), faixa = tela.Width;
-        if (fim <= 0) return;
-        if (pixels.Length < fim) pixels = new int[faixa];
+        bool noInicio = fixo && lado > 1;
+        int faixa = tela.Width, tudo = janela.Width;
+        int solido = (int)((noInicio ? sobraE + 25 : sobraE + larg - Mix(Mix(15, 34, Math.Min(1, abre)), 25, preso)) * S); // onde o canto clicável acaba ou começa
+        int de = noInicio ? solido : 0, fim = noInicio ? tudo : Math.Min(tudo, solido);
+        if (fim <= de) return;
+        if (pixels.Length < faixa) pixels = new int[faixa];
         for (int y = 0; y < janela.Height; y++)
         {
             IntPtr linha = new IntPtr(bits.ToInt64() + (long)y * faixa * 4);
             Marshal.Copy(linha, pixels, 0, fim);
-            for (int x = 0; x < fim; x++)
+            for (int x = de; x < fim; x++)
             {
                 uint p = (uint)pixels[x];
                 if (p == 0) continue;
-                uint k = (uint)(256 * (1 - 0.82f * some * Math.Min(1, (fim - x) / (8 * S)))); // some aos poucos perto do canto
+                uint k = (uint)(256 * (1 - 0.82f * some * Math.Min(1, Math.Abs(solido - x) / (8 * S)))); // some aos poucos perto do canto
                 pixels[x] = (int)(((p & 0xFF00FF) * k >> 8 & 0xFF00FF) | ((p >> 8 & 0xFF00FF) * k & 0xFF00FF00));
             }
             Marshal.Copy(pixels, 0, linha, fim);
@@ -877,7 +903,7 @@ class Reator : Form
         {
             r.valor[0] = c; r.valor[1] = gp; r.valor[2] = m; r.larg = 0; r.mic = 1; r.mudo = nome[0] % 2; r.abre = ab; r.perto = nome.EndsWith("mouse") || aj > 0; r.dicas = r.perto ? 1 : 0; r.some = nome.EndsWith("mouse") ? 1 : 0; r.ajuste = aj; r.aberto = ab > 0.5f; r.emAjustes = aj > 0.5f; r.fase = 1.2;
             for (int i = 0; i < r.chave.Length; i++) r.chave[i] = r.Marcado(i) ? 1 : 0;
-            r.fixo = nome.Contains("fixo"); r.preso = r.fixo ? 1 : 0; r.Desenhar(); r.g.Flush(FlushIntention.Sync); r.Esmaecer();
+            r.fixo = nome.Contains("fixo"); r.preso = r.fixo ? 1 : 0; r.canto = nome.Contains("esq") ? 0 : nome.Contains("centro") ? 1 : 2; r.lado = r.canto; r.Desenhar(); r.g.Flush(FlushIntention.Sync); r.Esmaecer();
             using (var b = new Bitmap(r.janela.Width + 24, r.janela.Height + 24))
             using (var gg = Graphics.FromImage(b))
             {
@@ -891,12 +917,12 @@ class Reator : Form
         foto("1-fechado", .32, .14, .48, 0, 0);
         foto("2-meio", .32, .14, .48, .5f, 0);
         foto("3-aberto", .32, .14, .48, 1, 0);
-        foto("3-fixo", .32, .14, .48, 1, 0);
-        foto("3-fixo-mouse", .32, .14, .48, 1, 0);
+        foreach (string onde in new[] { "esq", "centro", "dir" })
+        {
+            foto("3-fixo-" + onde, .32, .14, .48, 1, 0);
+            foto("3-fixo-" + onde + "-mouse", .32, .14, .48, 1, 0);
+        }
         foto("6-ajustes-fixo", .32, .14, .48, 1, 1);
-        r.fps = -1;
-        foto("3-fixo-sem-jogo", .32, .14, .48, 1, 0);
-        r.fps = 196;
         foto("3-aberto-mouse", .32, .14, .48, 1, 0);
         foto("2-fechado-mouse", .32, .14, .48, 0, 0);
         r.baterias[0] = new Bateria { Presente = true, Nivel = 18, Quando = DateTime.Now.AddMinutes(-40) };

@@ -19,10 +19,12 @@ O programa não tem assinatura digital, que é paga. Por isso o Windows pode avi
 - **Abrir e fechar a faixa:** passe o mouse por cima e clique na setinha, que aparece no canto direito.
 - **Clicar no que está atrás:** passe o mouse por cima. A faixa fica quase transparente e o clique atravessa. Só o canto da setinha continua clicável.
 - **Mudar de lugar:** arraste pela setinha. Ele lembra a posição.
-- **Fixo ou móvel:** escolha nos ajustes. No Fixo, a faixa fica sempre aberta e presa onde você deixou. No Móvel, ela arrasta e recolhe.
+- **Fixo ou móvel:** escolha nos ajustes. No Fixo, a faixa encaixa na borda de cima do monitor, à esquerda, no centro ou à direita, e fica sempre aberta. No Móvel, ela arrasta e recolhe.
 - **Escolher o que aparece:** clique nos três pontinhos, que aparecem com o mouse em cima.
 
-<img src="imagens/ajustes.png" width="184" alt="Ajustes: ligar e desligar cada item, escolher entre móvel e fixo, as animações e a abertura com o Windows">
+![No modo Fixo, a faixa sai da borda de cima do monitor](imagens/fixo.png)
+
+<img src="imagens/ajustes.png" width="208" alt="Ajustes: ligar e desligar cada item, escolher entre móvel e fixo e o lugar na tela, as animações e a abertura com o Windows">
 
 ## Leve
 
