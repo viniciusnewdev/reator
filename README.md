@@ -32,7 +32,7 @@ Ele não acessa a internet. A bateria é lida só com perguntas, sem gravar nada
 ## O que funciona em cada PC
 
 - **CPU, GPU e memória:** com qualquer processador ou placa que apareça no Gerenciador de Tarefas.
-- **FPS:** direto em placas AMD com o driver Adrenalin. Nas outras, precisa abrir como administrador, e **ainda não foi testado com NVIDIA nem Intel**.
+- **FPS:** em tela cheia, direto em placas AMD com o driver Adrenalin. Em janela, ou com outras placas, precisa abrir como administrador, e **ainda não foi testado com NVIDIA nem Intel**.
 - **Mudo do Discord:** com o aplicativo do Discord para computador.
 - **Bateria:** depende do aparelho. Até agora, só o teclado Aula F75 foi testado de verdade. Há suporte ainda não testado para Logitech, Razer, SteelSeries, HyperX, VXE, ATK e Bluetooth.
 

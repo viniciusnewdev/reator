@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
 
@@ -27,6 +28,7 @@ class QuadrosWindows
     Evento aoChegar;                          // guardado para o coletor de lixo não levar
     ulong sessao;
     int alvo, valor = -1, vazias;
+    volatile int[] familia = new int[0];      // o programa da frente e, se for um jogo web, quem desenha por ele
 
     public bool SemPermissao { get; private set; }
 
@@ -89,7 +91,7 @@ class QuadrosWindows
 
     void Contar(IntPtr r)
     {
-        if (Marshal.ReadInt32(r, 12) != alvo) return;
+        if (Array.IndexOf(familia, Marshal.ReadInt32(r, 12)) < 0) return;
         int f = Marshal.ReadInt32(r, 24) == unchecked((int)0x802EC45A) ? 1 : 0;
         long quando = Marshal.ReadInt64(r, 16);
         lock (trava)
@@ -107,16 +109,47 @@ class QuadrosWindows
         int pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid);
         lock (trava)
         {
-            if (pid != alvo) { alvo = pid; valor = -1; }
+            if (pid != alvo) { alvo = pid; valor = -1; vazias = 0; familia = Familia(pid); }
             else
             {
                 int f = quantos[0] > 1 ? 0 : 1;
                 if (quantos[f] > 1 && ultimo[f] > primeiro[f]) { valor = (int)Math.Round((quantos[f] - 1) * 1e7 / (ultimo[f] - primeiro[f])); vazias = 0; }
-                else if (++vazias > 2) valor = -1;
+                else if (++vazias > 2)
+                {
+                    valor = -1;
+                    if (vazias % 4 == 3) familia = Familia(pid); // o jogo pode ter acabado de abrir ou trocado de processo
+                }
             }
             quantos[0] = quantos[1] = 0;
         }
         return valor >= 10 ? valor : -1;      // janela comum só redesenha de vez em quando
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct Processo
+    {
+        public int Tamanho, Uso, Id; public IntPtr Pilha; public int Modulo, Linhas, Pai, Prioridade, Marcas;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Nome;
+    }
+    [DllImport("kernel32.dll")] static extern IntPtr CreateToolhelp32Snapshot(int o, int pid);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32FirstW(IntPtr h, ref Processo p);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32NextW(IntPtr h, ref Processo p);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+
+    // Jogos feitos com tecnologia de site são desenhados por processos do WebView2, filhos do jogo.
+    static int[] Familia(int pid)
+    {
+        var todos = new List<int> { pid };
+        IntPtr h = CreateToolhelp32Snapshot(2, 0);
+        if (h == new IntPtr(-1)) return todos.ToArray();
+        var web = new List<Processo>();
+        var p = new Processo { Tamanho = Marshal.SizeOf(typeof(Processo)) };
+        for (bool ha = Process32FirstW(h, ref p); ha; ha = Process32NextW(h, ref p))
+            if (string.Equals(p.Nome, "msedgewebview2.exe", StringComparison.OrdinalIgnoreCase)) web.Add(p);
+        CloseHandle(h);
+        for (int i = 0; i < todos.Count; i++)
+            foreach (var w in web) if (w.Pai == todos[i] && !todos.Contains(w.Id)) todos.Add(w.Id);
+        return todos.ToArray();
     }
 
     void Encerrar()

@@ -5,7 +5,7 @@
 **FPS do jogo:**
 
 - **Placa AMD com o driver Adrenalin:** funciona sem permissão nenhuma. Testado com uma RX 7600.
-- **NVIDIA, Intel e outras:** usa o contador de quadros do Windows. O Reator precisa ser aberto como administrador, ou o usuário precisa estar no grupo "Usuários de log de desempenho". O contador foi testado em um PC com AMD e bateu com o número do driver, mas ainda não foi testado com NVIDIA nem Intel.
+- **Jogo em janela, NVIDIA, Intel e outras:** usa o contador de quadros do Windows. O Reator precisa ser aberto como administrador, ou o usuário precisa estar no grupo "Usuários de log de desempenho". O contador foi testado em um PC com AMD e bateu com o número do driver, mas ainda não foi testado com NVIDIA nem Intel. Em janela, o número leva de 5 a 10 segundos para aparecer. Jogos feitos com tecnologia de site (WebView2) também contam, testado com um; os feitos em Electron, não.
 
 **Mudo do Discord:** aplicativo do Discord para computador.
 

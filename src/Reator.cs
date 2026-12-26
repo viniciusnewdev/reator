@@ -159,12 +159,16 @@ class Reator : Form
     }
 
     // O driver da AMD conta sem pedir permissão, então vem primeiro. Nas outras placas, ou se ele
-    // não enxerga o jogo em tela cheia (notebook com duas placas), quem conta é o Windows.
+    // não enxerga o jogo (em janela, ou em notebook com duas placas), quem conta é o Windows.
+    int seguidas;
     int LerFps()
     {
         if (!ligado[FPS]) { quadros.Parar(); return -1; }
         int n = quadrosAmd.Ler();
-        return n >= 0 || quadrosAmd.Disponivel && !telaCheia ? n : quadros.Ler();
+        if (n < 0) n = quadros.Ler();
+        // em janela, espera três leituras seguidas: um programa comum só redesenha por instantes
+        seguidas = n < 0 ? 0 : Math.Min(3, seguidas + 1);
+        return telaCheia || seguidas == 3 ? n : -1;
     }
 
     void CuidarDasBaterias()
@@ -201,7 +205,7 @@ class Reator : Form
     {
         if (avisouFps || !ligado[FPS] || !quadros.SemPermissao) return;
         avisouFps = true;
-        bandeja.ShowBalloonTip(8000, "FPS precisa de permissão", "Feche o Reator e abra com o botão direito, em \"Executar como administrador\".", ToolTipIcon.None);
+        bandeja.ShowBalloonTip(8000, quadrosAmd.Disponivel ? "FPS de jogo em janela precisa de permissão" : "FPS precisa de permissão", "Feche o Reator e abra com o botão direito, em \"Executar como administrador\".", ToolTipIcon.None);
     }
 
     void AvisarBateriaBaixa()
