@@ -50,7 +50,7 @@ class Reator : Form
     readonly bool[] ligado = { true, true, true, true, true, true, false, true };
 
     // ---------- medidas de desenho, em pixels a 100% ----------
-    const float Alt = 26, RNucleo = 9.5f, LinhaAj = 24, LargAj = 172;
+    const float Alt = 26, LinhaAj = 24, LargAj = 184;
     const float LargMax = 640, AltMax = 320;
 
     // ---------- estado ----------
@@ -65,9 +65,10 @@ class Reator : Form
     readonly double[] alvo = new double[3], valor = new double[3];
     readonly bool[] avisado = new bool[3];
     readonly float[] chave = new float[Itens + 2];
-    float passo;                         // 0 = fechada, 1 = aberta, em ritmo constante; "abre" é o mesmo com arranque e freio
-    float abre, ajuste, realce, larg, alt, alvoW, alvoH, mic, mudo, some;
-    bool aberto, emAjustes, iniciaComWindows, semMovimento;
+    float abre, impulso;                 // 0 = fechada, 1 = aberta; anda como uma mola e passa um pouco do ponto ao abrir
+    float dicas;                         // setinha e três pontinhos: só existem com o mouse em cima
+    float ajuste, realce, larg, alt, alvoW, alvoH, mic, mudo, some;
+    bool aberto, emAjustes, iniciaComWindows, semMovimento, perto;
     volatile bool telaCheia;             // jogo ou vídeo ocupando o monitor inteiro
     PointF centro;                       // centro do reator fechado, em pixels da tela
     float S = 1;
@@ -83,17 +84,22 @@ class Reator : Form
     double fase;
 
     // ---------- tela ----------
-    IntPtr dc, dib;
+    IntPtr dc, dib, bits;
     Bitmap tela;
     Graphics g;
     Rectangle janela;
 
-    static readonly Color Fundo = Color.FromArgb(9, 14, 21), Texto = Color.FromArgb(232, 242, 250), Apagado = Color.FromArgb(134, 152, 170);
-    static readonly Color Azul = Color.FromArgb(104, 214, 255), Ambar = Color.FromArgb(255, 178, 62), Vermelho = Color.FromArgb(255, 72, 62);
-    readonly Font fTexto = Fonte("Segoe UI", 12), fValor = Fonte("Segoe UI Semibold", 12), fMiudo = Fonte("Segoe UI", 12);
+    static readonly Color Fundo = Color.Black, Texto = Color.White, Apagado = Color.FromArgb(152, 152, 159);
+    static readonly Color Azul = Color.FromArgb(100, 210, 255), Ambar = Color.FromArgb(255, 159, 10), Vermelho = Color.FromArgb(255, 69, 58), Verde = Color.FromArgb(48, 209, 88);
+    readonly Font fTexto = Fonte("Segoe UI Variable Text", "Segoe UI"), fValor = Fonte("Segoe UI Variable Text Semibold", "Segoe UI Semibold");
     static readonly StringFormat Tipo = new StringFormat(StringFormat.GenericTypographic);
 
-    static Font Fonte(string nome, float px) { return new Font(nome, px, FontStyle.Regular, GraphicsUnit.Pixel); }
+    // A primeira só existe no Windows 11.
+    static Font Fonte(string nome, string reserva)
+    {
+        var f = new Font(nome, 12, FontStyle.Regular, GraphicsUnit.Pixel);
+        return f.Name == nome ? f : new Font(reserva, 12, FontStyle.Regular, GraphicsUnit.Pixel);
+    }
 
     public Reator() : this(true) { }
 
@@ -112,7 +118,7 @@ class Reator : Form
         // na primeira vez vale a preferência do Windows; depois, a chave "Animações"
         semMovimento = !SystemInformation.IsMenuAnimationEnabled && !SystemInformation.IsMinimizeRestoreAnimationEnabled;
         Carregar();
-        passo = abre = aberto ? 1 : 0;
+        abre = aberto ? 1 : 0;
         for (int i = 0; i < chave.Length; i++) chave[i] = Marcado(i) ? 1 : 0;
 
         bandeja = new NotifyIcon { Text = "Reator", Icon = IconeBandeja(), Visible = true };
@@ -224,16 +230,12 @@ class Reator : Form
 
         Olhar();
         float destino = aberto ? 1 : 0;
-        bool empurrando = passo != destino;
-        if (empurrando)
-        {
-            passo = semMovimento ? destino : aberto ? Math.Min(1, passo + dt / Voo) : Math.Max(0, passo - dt / Voo);
-            abre = Suave(passo);
-        }
-        bool mexe = empurrando | Ir(ref ajuste, emAjustes && aberto ? 1 : 0, dt, 13) | Ir(ref realce, sobre >= 0 ? 1 : 0, dt, 16)
+        bool abrindo = abre != destino;
+        if (abrindo) Mola(destino, dt);
+        bool mexe = abrindo | Ir(ref ajuste, emAjustes && aberto ? 1 : 0, dt, 13) | Ir(ref realce, sobre >= 0 ? 1 : 0, dt, 16)
             | Ir(ref mic, ligado[MIC] && discord.Estado >= 0 ? 1 : 0, dt, 14) | Ir(ref mudo, discord.Estado == 1 ? 1 : 0, dt, 18)
             | Ir(ref some, atravessa ? 1 : 0, dt, 16)
-            | Ir(ref larg, alvoW, dt, empurrando ? 45 : 14) | Ir(ref alt, alvoH, dt, 14);
+            | Ir(ref dicas, perto ? 1 : 0, dt, 14) | Ir(ref larg, alvoW, dt, abrindo ? 45 : 14) | Ir(ref alt, alvoH, dt, 14);
         for (int i = 0; i < chave.Length; i++) mexe |= Ir(ref chave[i], Marcado(i) ? 1 : 0, dt, 16);
         bool parado = semMovimento, mudou = mexe || arrastando;
         for (int i = 0; i < 3; i++)
@@ -270,6 +272,20 @@ class Reator : Form
         return true;
     }
 
+    // Ao fechar, freia sem passar do ponto: a faixa não pode ficar menor que o anel.
+    void Mola(float destino, float dt)
+    {
+        const float Forca = 95;
+        float freio = destino > 0 ? 14 : 20;
+        for (float t = dt; t > 0; t -= 0.005f)
+        {
+            float d = Math.Min(t, 0.005f);
+            impulso += ((destino - abre) * Forca - impulso * freio) * d;
+            abre = Math.Max(0, abre + impulso * d);
+        }
+        if (semMovimento || Math.Abs(destino - abre) < 0.002f && Math.Abs(impulso) < 0.03f) { abre = destino; impulso = 0; }
+    }
+
     // ---------- geometria ----------
     struct Trecho { public string Nome, Valor; public Color Cor; public float X, W; }
 
@@ -297,7 +313,7 @@ class Reator : Form
         {
             var b = bs[item - TECLADO];
             Color c = (DateTime.Now - b.Quando).TotalMinutes > 12 ? Apagado
-                    : b.Carregando ? Azul : b.Nivel <= 20 ? Vermelho : b.Nivel <= 35 ? Ambar : Texto;
+                    : b.Carregando ? Verde : b.Nivel <= 20 ? Vermelho : b.Nivel <= 35 ? Ambar : Texto;
             x = Juntar(l, x, Nomes[item], b.Nivel + "%", c);
         }
         return x;
@@ -307,7 +323,7 @@ class Reator : Form
 
     float Juntar(List<Trecho> l, float x, string nome, string val, Color cor)
     {
-        float n = Medida(nome, fMiudo) + 4;
+        float n = Medida(nome, fTexto) + 4;
         // largura mínima de dois dígitos, para a faixa não tremer a cada leitura
         float w = n + Math.Max(Medida(val, fValor), Medida("00%", fValor));
         l.Add(new Trecho { Nome = nome, Valor = val, Cor = cor, X = x, W = n });
@@ -318,11 +334,12 @@ class Reator : Form
     {
         if (emAjustes && aberto) return LargAj;
         string n = NumeroDentro();
-        float fechada = Inicio() - 1 + (n == null ? 0 : Medida(n, fValor) + 4) + 15;
-        return Mix(fechada, fimDaLinha + 30, abre);
+        int d = perto ? 1 : 0;
+        float fechada = Inicio() - 1 + (n == null ? 0 : Medida(n, fValor) + 9) + 14 * d;
+        return Mix(fechada, fimDaLinha - 1 + 30 * d, abre);
     }
 
-    float AlturaAlvo() { return emAjustes && aberto ? Alt + LinhasDeAjuste() * LinhaAj + 15 : Alt; }
+    float AlturaAlvo() { return emAjustes && aberto ? Alt + LinhasDeAjuste() * LinhaAj + 17 : Alt; }
 
     static float Mix(float a, float b, float t) { return a + (b - a) * t; }
 
@@ -339,7 +356,7 @@ class Reator : Form
         janela = new Rectangle(
             (int)Math.Round(Math.Max(a.Left, Math.Min(centro.X - Alt / 2 * S, a.Right - w * S))),
             (int)Math.Round(Math.Max(a.Top, Math.Min(centro.Y - Alt / 2 * S, a.Bottom - h * S))),
-            (int)Math.Ceiling((w + (Jato() > 0 && !aberto ? Rastro : 0)) * S), (int)Math.Ceiling(h * S));
+            (int)Math.Ceiling(w * S), (int)Math.Ceiling(h * S));
 
         g.ResetTransform();
         g.ResetClip();
@@ -349,7 +366,7 @@ class Reator : Form
         areas.Clear();
         Area(CORPO, 0, 0, w, h);
 
-        using (var c = Caixa(0, 0, w, h, Mix(Alt / 2, 11, ajuste)))
+        using (var c = Caixa(0, 0, w, h, Mix(Alt / 2, 16, ajuste)))
         using (var b = new SolidBrush(Fundo)) g.FillPath(b, c);
 
         Color cor = CorDaCarga();
@@ -359,75 +376,26 @@ class Reator : Form
 
         // o texto só existe até a setinha: a faixa se abre como uma cortina
         var corte = g.Save();
-        g.SetClip(new RectangleF(0, 0, w - 14 - (aberto ? 36 * Jato() : 0), h), CombineMode.Intersect);
+        g.SetClip(new RectangleF(0, 0, w - 8 - Mix(12, 21, abre) * dicas, h), CombineMode.Intersect);
         float texto = abre * (1 - ajuste);
         if (texto > 0.01f)
             foreach (var t in linha)
             {
-                Escrever(t.Nome, fMiudo, Alfa(Apagado, texto), t.X, meio);
+                Escrever(t.Nome, fTexto, Alfa(Apagado, texto), t.X, meio);
                 Escrever(t.Valor, fValor, Alfa(t.Cor, texto), t.X + t.W, meio);
             }
         string so = NumeroDentro();
         if (so != null && abre < 1) Escrever(so, fValor, Alfa(Texto, 1 - abre), Inicio(), meio);
         g.Restore(corte);
 
-        if (texto > 0.5f)
+        if (texto > 0.5f && dicas > 0.01f)
         {
-            using (var b = new SolidBrush(Alfa(sobre == AJUSTES ? Texto : Apagado, texto * (1 - Jato()))))
+            using (var b = new SolidBrush(Alfa(sobre == AJUSTES ? Texto : Apagado, texto * dicas)))
                 for (int i = 0; i < 3; i++) Disco(b, w - 28 + i * 4, meio, 1.1f);
             Area(AJUSTES, w - 33, 0, 17, Alt);
         }
         if (ajuste > 0.01f) DesenharAjustes(ajuste, w);
-        DesenharSeta(w - 9, meio);
-        if (Jato() > 0) DesenharJato(aberto ? w - 17 : w + 1, meio, aberto ? 1 : -1, Jato(), cor);
-    }
-
-    // ---------- jato ----------
-    // Um propulsor empurra a ponta da faixa: por dentro ao abrir, por fora ao fechar.
-    const float Rastro = 48, Voo = 1.3f; // Voo = segundos para abrir ou fechar
-
-    float Jato() { return ajuste > 0.01f || emAjustes ? 0 : Math.Min(1, 6 * passo * (1 - passo)); }
-
-    // x = bico, encostado no que ele empurra; lado = para onde voa.
-    void DesenharJato(float x, float y, int lado, float f, Color cor)
-    {
-        var antes = g.Save();
-        g.TranslateTransform(x, y);
-        g.ScaleTransform(lado, 1);
-        float treme = 0.85f + 0.15f * (float)Math.Sin(passo * 90), chama = 34 * f * treme;
-        Color claro = Mistura(cor, Color.White, 0.75f);
-        Brilho(-9, 0, 10, Alfa(cor, 0.5f * f), Alfa(cor, 0), 0.1f);
-        Chama(-9, chama, 3.6f, Alfa(cor, 0.75f * f));
-        Chama(-9, chama * 0.55f, 1.9f, Alfa(claro, f));
-        // faíscas que ficam para trás
-        for (int i = 0; i < 5; i++)
-        {
-            float t = (passo * 5 + i * 0.37f) % 1;
-            if (t < 0) t += 1;
-            using (var b = new SolidBrush(Alfa(claro, f * (1 - t) * 0.9f)))
-                Disco(b, -12 - 30 * t, (i % 2 == 0 ? 1 : -1) * (1 + (1.2f + i) * t), 0.9f - 0.4f * t);
-        }
-        using (var b = new SolidBrush(Alfa(claro, f)))
-        {
-            g.FillPolygon(b, new[] { new PointF(0, 0), new PointF(-5, -2.6f), new PointF(-9.5f, -2), new PointF(-9.5f, 2), new PointF(-5, 2.6f) });
-            g.FillPolygon(b, new[] { new PointF(-5, -2), new PointF(-10.5f, -5.6f), new PointF(-9, -1.6f) });
-            g.FillPolygon(b, new[] { new PointF(-5, 2), new PointF(-10.5f, 5.6f), new PointF(-9, 1.6f) });
-        }
-        using (var b = new SolidBrush(Alfa(cor, f))) Disco(b, -5.6f, 0, 1.2f);
-        g.Restore(antes);
-    }
-
-    void Chama(float x, float tam, float r, Color c)
-    {
-        if (tam < 1) return;
-        using (var b = new LinearGradientBrush(new PointF(x - tam - 1, 0), new PointF(x + 1, 0), Alfa(c, 0), c))
-        using (var p = new GraphicsPath())
-        {
-            p.AddBezier(x, -r, x - tam * 0.3f, -r, x - tam * 0.6f, -r * 0.3f, x - tam, 0);
-            p.AddBezier(x - tam, 0, x - tam * 0.6f, r * 0.3f, x - tam * 0.3f, r, x, r);
-            p.CloseFigure();
-            g.FillPath(b, p);
-        }
+        if (dicas > 0.01f) DesenharSeta(w - 9 - 3 * ajuste, meio);
     }
 
     // O reator é desenhado quatro vezes maior e reduzido com filtro bom: sai liso mesmo com 20 px.
@@ -445,7 +413,7 @@ class Reator : Form
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             g.Clear(Color.Transparent);
             g.ScaleTransform(px * Fino / 26f, px * Fino / 26f);
-            Nucleo(13, 13, RNucleo, cor);
+            Nucleo(13, 13, cor);
             if (mic > 0.01f) Microfone(33, 13);
         }
         g = fora;
@@ -471,43 +439,22 @@ class Reator : Form
         using (var pen = new Pen(c, 1.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawLine(pen, de, ate);
     }
 
-    // Aro de oito bobinas, que acendem com a carga, e um plasma que gira no centro.
-    void Nucleo(float cx, float cy, float R, Color cor)
+    // Um anel que enche com a carga, uma luz que dá a volta por dentro e um centro que respira.
+    void Nucleo(float x, float y, Color cor)
     {
-        float carga = (float)Carga(), rb = R * 0.87f;
-        Brilho(cx, cy, R * 1.36f, Alfa(cor, 0.28f), Alfa(cor, 0), 0.62f);
-        using (var b = new SolidBrush(Color.FromArgb(5, 9, 15))) Disco(b, cx, cy, R);
-        using (var pen = new Pen(cor, R * 0.2f))
-            for (int k = 0; k < 8; k++)
-            {
-                pen.Color = Alfa(cor, 0.5f + 0.5f * Math.Max(0, Math.Min(1, carga * 8 - k)));
-                g.DrawArc(pen, cx - rb, cy - rb, 2 * rb, 2 * rb, -90 + k * 45 + 6, 33);
-            }
-
-        float rn = R * 0.62f;
-        using (var limite = new GraphicsPath())
-        {
-            limite.AddEllipse(cx - rn, cy - rn, 2 * rn, 2 * rn);
-            var antes = g.Save();
-            g.SetClip(limite, CombineMode.Intersect);
-            Brilho(cx, cy, rn * 1.05f, Alfa(cor, 0.85f), Alfa(cor, 0.18f), 0.1f);
-            // três focos de luz em órbitas e velocidades diferentes: o desenho nunca fica parado
-            Color claro = Mistura(cor, Color.White, 0.7f);
-            for (int i = 0; i < 3; i++)
-            {
-                double t = fase * (i == 1 ? -2 : i + 1) + i * 2.1;
-                float d = rn * (0.42f + 0.12f * (float)Math.Sin(fase + i));
-                Brilho(cx + d * (float)Math.Cos(t), cy + d * (float)Math.Sin(t), rn * 0.62f, Alfa(claro, 0.8f), Alfa(claro, 0), 0.05f);
-            }
-            float p = 0.5f + 0.5f * (float)Math.Sin(2 * fase);
-            Brilho(cx, cy, rn * (0.62f + 0.14f * p), Color.White, Color.FromArgb(0, 255, 255, 255), 0.25f);
-            g.Restore(antes);
-        }
+        const float R = 8;
+        float carga = (float)Math.Min(1, Carga()), sopro = 0.5f + 0.5f * (float)Math.Sin(2 * fase);
+        using (var pen = new Pen(Alfa(cor, 0.26f), 2.2f)) Aro(pen, x, y, R);
+        using (var pen = new Pen(cor, 2.2f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            g.DrawArc(pen, x - R, y - R, 2 * R, 2 * R, -90, Math.Max(1, 360 * carga));
+        using (var b = new SolidBrush(Alfa(cor, 0.9f)))
+            Disco(b, x + 4.9f * (float)Math.Cos(fase), y + 4.9f * (float)Math.Sin(fase), 1.05f);
+        using (var b = new SolidBrush(Alfa(Color.White, 0.6f + 0.4f * sopro))) Disco(b, x, y, 2.2f + 0.5f * sopro);
     }
 
     void DesenharAjustes(float a, float w)
     {
-        Escrever("Mostrar", fMiudo, Alfa(Apagado, a), Inicio(), Alt / 2);
+        Escrever("Mostrar", fTexto, Alfa(Apagado, a), Inicio(), Alt / 2);
         var corte = g.Save();
         g.SetClip(new RectangleF(0, Alt, w, Math.Max(0, alt - Alt - 2)), CombineMode.Intersect);
         float y = Alt + 2;
@@ -517,16 +464,16 @@ class Reator : Form
             if (!Existe(i)) continue;
             if (i == Itens)
             {
-                using (var pen = new Pen(Alfa(Apagado, a * 0.25f))) g.DrawLine(pen, 10, y + 4, w - 10, y + 4);
+                using (var pen = new Pen(Alfa(Apagado, a * 0.25f))) g.DrawLine(pen, 13, y + 4, w - 13, y + 4);
                 y += 8;
             }
             int id = i < Itens ? i : i == Itens ? ANIMAR : i == Itens + 1 ? INICIAR : SAIR;
             if (sobre == id && emAjustes)
-                using (var c = Caixa(4, y, w - 8, LinhaAj, 6))
+                using (var c = Caixa(5, y, w - 10, LinhaAj, 8))
                 using (var b = new SolidBrush(Alfa(Color.White, a * 0.07f * realce))) g.FillPath(b, c);
             float m = y + LinhaAj / 2;
-            Escrever(i < Itens ? Nomes[i] : i == Itens ? "Animações" : i == Itens + 1 ? "Abrir com o Windows" : "Fechar o Reator", fTexto, Alfa(Texto, a * 0.92f), 10, m);
-            if (i < chave.Length) Interruptor(w - 34, m, chave[i], a);
+            Escrever(i < Itens ? Nomes[i] : i == Itens ? "Animações" : i == Itens + 1 ? "Abrir com o Windows" : "Fechar o Reator", fTexto, Alfa(Texto, a), 13, m);
+            if (i < chave.Length) Interruptor(w - 39, m, chave[i], a);
             if (emAjustes) Area(id, 4, y, w - 8, LinhaAj);
             y += LinhaAj;
         }
@@ -539,9 +486,9 @@ class Reator : Form
         double ang = Math.PI * (abre + 0.5 * ajuste);
         float cs = (float)Math.Cos(ang), sn = (float)Math.Sin(ang);
         Func<float, float, PointF> gira = delegate(float px, float py) { return new PointF(x + px * cs - py * sn, y + px * sn + py * cs); };
-        using (var pen = new Pen(sobre == SETA ? Texto : Apagado, 1.3f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+        using (var pen = new Pen(Alfa(sobre == SETA ? Texto : Apagado, dicas), 1.3f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
             g.DrawLines(pen, new[] { gira(-1.4f, -2.8f), gira(1.4f, 0), gira(-1.4f, 2.8f) });
-        Area(SETA, x - 7, 0, 16, Alt);
+        Area(SETA, x - 7, 0, 19, Alt);
     }
 
     // Ponto âmbar no reator recolhido quando algum aparelho está com pouca bateria.
@@ -561,19 +508,9 @@ class Reator : Form
     // ---------- peças ----------
     void Interruptor(float x, float y, float t, float a)
     {
-        using (var c = Caixa(x, y - 6.5f, 24, 13, 6.5f))
-        using (var b = new SolidBrush(Alfa(Mistura(Color.FromArgb(44, 56, 69), Azul, t), a))) g.FillPath(b, c);
-        using (var b = new SolidBrush(Alfa(Mistura(Color.FromArgb(170, 184, 198), Fundo, t), a))) Disco(b, x + 6.5f + 11 * t, y, 4.3f);
-    }
-
-    void Brilho(float x, float y, float r, Color dentro, Color fora, float cheio)
-    {
-        using (var p = new GraphicsPath())
-        {
-            p.AddEllipse(x - r, y - r, 2 * r, 2 * r);
-            using (var b = new PathGradientBrush(p) { CenterPoint = new PointF(x, y), CenterColor = dentro, SurroundColors = new[] { fora }, FocusScales = new PointF(cheio, cheio) })
-                g.FillPath(b, p);
-        }
+        using (var c = Caixa(x, y - 7.5f, 26, 15, 7.5f))
+        using (var b = new SolidBrush(Alfa(Mistura(Color.FromArgb(57, 57, 61), Verde, t), a))) g.FillPath(b, c);
+        using (var b = new SolidBrush(Alfa(Color.White, a))) Disco(b, x + 7.5f + 11 * t, y, 6.1f);
     }
 
     void Disco(Brush b, float x, float y, float r) { g.FillEllipse(b, x - r, y - r, 2 * r, 2 * r); }
@@ -597,12 +534,11 @@ class Reator : Form
 
     static Color Alfa(Color c, float a) { return Color.FromArgb((int)(255 * Math.Max(0, Math.Min(1, a))), c); }
     static Color Mistura(Color a, Color b, float t) { return Color.FromArgb((int)Mix(a.R, b.R, t), (int)Mix(a.G, b.G, t), (int)Mix(a.B, b.B, t)); }
-    static float Suave(float t) { t = Math.Max(0, Math.Min(1, t)); return t * t * (3 - 2 * t); }
     static readonly CultureInfo Br = new CultureInfo("pt-BR");
     static string Pct(double v) { return (int)Math.Round(v * 100) + "%"; }
 
     // ---------- carga e cor ----------
-    // As bobinas seguem o mais ocupado entre CPU e GPU; a memória só conta se for a única medida ligada.
+    // O anel segue o mais ocupado entre CPU e GPU; a memória só conta se for a única medida ligada.
     double Carga()
     {
         double c = 0;
@@ -675,7 +611,7 @@ class Reator : Form
     }
 
     // Com o mouse em cima, a faixa fica quase transparente e o clique vai para o que está atrás dela.
-    // Só a setinha e os três pontinhos continuam clicáveis. Nos ajustes, o painel todo funciona normalmente.
+    // Só a setinha e os três pontinhos, que aparecem nessa hora, continuam visíveis e clicáveis. Nos ajustes, o painel todo funciona normalmente.
     bool atravessa, clicou;
     Point ondeClicou;
 
@@ -684,9 +620,10 @@ class Reator : Form
         if (apertado) return;
         Point m = Rato;
         int id = Achar(new Point(m.X - janela.X, m.Y - janela.Y));
+        if (perto != (id >= 0)) { perto = id >= 0; Acordar(); }
         // depois de um clique, continua visível até o mouse andar um pouco: dá tempo de ler o que abriu
         if (id < 0 || Math.Abs(m.X - ondeClicou.X) + Math.Abs(m.Y - ondeClicou.Y) > 12 * S) clicou = false;
-        bool passa = id == CORPO && !clicou && !emAjustes && ajuste < 0.01f && passo == (aberto ? 1 : 0);
+        bool passa = id == CORPO && !clicou && !emAjustes && ajuste < 0.01f && abre == (aberto ? 1 : 0);
         if (passa != atravessa)
         {
             atravessa = passa;
@@ -799,7 +736,6 @@ class Reator : Form
     {
         int w = (int)Math.Ceiling(LargMax * S), h = (int)Math.Ceiling(AltMax * S);
         var i = new Info { Size = 40, W = w, H = -h, Planes = 1, Bits = 32 };
-        IntPtr bits;
         dc = CreateCompatibleDC(IntPtr.Zero);
         dib = CreateDIBSection(dc, ref i, 0, out bits, IntPtr.Zero, 0);
         SelectObject(dc, dib);
@@ -813,9 +749,33 @@ class Reator : Form
     void Mostrar()
     {
         g.Flush(FlushIntention.Sync);
+        Esmaecer();
         var pos = new Par(janela.X, janela.Y); var tam = new Par(janela.Width, janela.Height); var zero = new Par(0, 0);
-        int mistura = 0x01000000 | (int)(255 * (1 - 0.82f * some)) << 16; // transparência de cada pixel, vezes a da faixa toda
+        int mistura = 0x01FF0000;        // vale a transparência de cada pixel
         UpdateLayeredWindow(Handle, IntPtr.Zero, ref pos, ref tam, dc, ref zero, 0, ref mistura, 2);
+    }
+
+    // Deixa a faixa quase transparente, menos o canto da setinha e dos pontinhos: o que se vê é o que se clica.
+    int[] pixels = new int[0];
+    void Esmaecer()
+    {
+        if (some < 0.004f) return;
+        int fim = Math.Min(janela.Width, (int)((larg - Mix(15, 34, Math.Min(1, abre))) * S)), faixa = tela.Width;
+        if (fim <= 0) return;
+        if (pixels.Length < fim) pixels = new int[faixa];
+        for (int y = 0; y < janela.Height; y++)
+        {
+            IntPtr linha = new IntPtr(bits.ToInt64() + (long)y * faixa * 4);
+            Marshal.Copy(linha, pixels, 0, fim);
+            for (int x = 0; x < fim; x++)
+            {
+                uint p = (uint)pixels[x];
+                if (p == 0) continue;
+                uint k = (uint)(256 * (1 - 0.82f * some * Math.Min(1, (fim - x) / (8 * S)))); // some aos poucos perto do canto
+                pixels[x] = (int)(((p & 0xFF00FF) * k >> 8 & 0xFF00FF) | ((p >> 8 & 0xFF00FF) * k & 0xFF00FF00));
+            }
+            Marshal.Copy(pixels, 0, linha, fim);
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)] struct Canto { public int L, T, R, B; }
@@ -847,8 +807,10 @@ class Reator : Form
     {
         g.ResetTransform(); g.ResetClip(); g.Clear(Color.Transparent);
         float k = px / 26f; g.ScaleTransform(k, k); fase = 1;
-        valor[CPU] = 1;
-        Nucleo(13, 13, 9.5f, Azul);
+        valor[CPU] = 0.7;
+        using (var b = new SolidBrush(Fundo)) Disco(b, 13, 13, 13);
+        g.TranslateTransform(-3.25f, -3.25f); g.ScaleTransform(1.25f, 1.25f);
+        Nucleo(13, 13, Azul);
         g.Flush(FlushIntention.Sync);
         return tela.Clone(new Rectangle(0, 0, px, px), PixelFormat.Format32bppArgb);
     }
@@ -860,9 +822,9 @@ class Reator : Form
         var r = new Reator(false);
         Action<string, double, double, double, float, float> foto = delegate(string nome, double c, double gp, double m, float ab, float aj)
         {
-            r.valor[0] = c; r.valor[1] = gp; r.valor[2] = m; r.larg = 0; r.mic = 1; r.mudo = nome[0] % 2; r.passo = ab; r.abre = Suave(ab); r.ajuste = aj; r.aberto = ab > 0.5f; r.emAjustes = aj > 0.5f; r.fase = 1.2;
+            r.valor[0] = c; r.valor[1] = gp; r.valor[2] = m; r.larg = 0; r.mic = 1; r.mudo = nome[0] % 2; r.abre = ab; r.perto = nome.EndsWith("mouse") || aj > 0; r.dicas = r.perto ? 1 : 0; r.some = nome.EndsWith("mouse") ? 1 : 0; r.ajuste = aj; r.aberto = ab > 0.5f; r.emAjustes = aj > 0.5f; r.fase = 1.2;
             for (int i = 0; i < r.chave.Length; i++) r.chave[i] = r.Marcado(i) ? 1 : 0;
-            r.Desenhar(); r.g.Flush(FlushIntention.Sync);
+            r.Desenhar(); r.g.Flush(FlushIntention.Sync); r.Esmaecer();
             using (var b = new Bitmap(r.janela.Width + 24, r.janela.Height + 24))
             using (var gg = Graphics.FromImage(b))
             {
@@ -875,8 +837,9 @@ class Reator : Form
         r.ligado[FPS] = true; r.fps = 196;
         foto("1-fechado", .32, .14, .48, 0, 0);
         foto("2-meio", .32, .14, .48, .5f, 0);
-        foto("2-meio-abrindo", .32, .14, .48, .55f, 0);
         foto("3-aberto", .32, .14, .48, 1, 0);
+        foto("3-aberto-mouse", .32, .14, .48, 1, 0);
+        foto("2-fechado-mouse", .32, .14, .48, 0, 0);
         r.baterias[0] = new Bateria { Presente = true, Nivel = 18, Quando = DateTime.Now.AddMinutes(-40) };
         r.baterias[2] = new Bateria { Presente = true, Nivel = 100, Quando = DateTime.Now };
         r.baterias[1] = new Bateria { Presente = true, Nivel = 64, Carregando = true, Quando = DateTime.Now };

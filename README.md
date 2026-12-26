@@ -4,7 +4,7 @@ Um medidor de PC que cabe em uma linha: uso da CPU, da GPU e da memória, FPS do
 
 ![O Reator abrindo, com os números mudando, e fechando](imagens/reator.png)
 
-A luz muda de cor conforme o PC trabalha: azul quando está tranquilo, laranja e vermelha quando aperta.
+O anel enche conforme o PC trabalha: azul quando está tranquilo, laranja e vermelho quando aperta. O resto fica em preto, branco e cinza, e só ganha cor quando algo pede atenção.
 
 ## Baixar
 
@@ -16,16 +16,16 @@ O programa não tem assinatura digital, que é paga. Por isso o Windows pode avi
 
 ## Usar
 
-- **Abrir e fechar a faixa:** clique na setinha.
-- **Clicar no que está atrás:** passe o mouse por cima. A faixa fica quase transparente e o clique atravessa.
+- **Abrir e fechar a faixa:** passe o mouse por cima e clique na setinha, que aparece no canto direito.
+- **Clicar no que está atrás:** passe o mouse por cima. A faixa fica quase transparente e o clique atravessa. Só o canto da setinha continua clicável.
 - **Mudar de lugar:** arraste pela setinha. Ele lembra a posição.
 - **Escolher o que aparece:** clique nos três pontinhos, ou na setinha com o botão direito.
 
-<img src="imagens/ajustes.png" width="172" alt="Ajustes: ligar e desligar cada item, as animações e a abertura com o Windows">
+<img src="imagens/ajustes.png" width="184" alt="Ajustes: ligar e desligar cada item, as animações e a abertura com o Windows">
 
 ## Leve
 
-No meu PC (Ryzen 5 5600G), usa cerca de 0,25% de CPU e 37 MB de memória. Quando um jogo ou vídeo ocupa a tela inteira, a animação cai para metade dos quadros.
+No meu PC (Ryzen 5 5600G), usa cerca de 0,1% de CPU e 40 MB de memória. Quando um jogo ou vídeo ocupa a tela inteira, a animação cai para metade dos quadros.
 
 Ele não acessa a internet. A bateria é lida só com perguntas, sem gravar nada nos aparelhos.
 
