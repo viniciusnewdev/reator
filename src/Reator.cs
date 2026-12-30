@@ -51,7 +51,8 @@ class Reator : Form
 
     // ---------- medidas de desenho, em pixels a 100% ----------
     const float Alt = 26, LinhaAj = 24, LargAj = 194;
-    const float LargMax = 640, AltMax = 400, Curva = 7, Seletor = 28;
+    const float LargMax = 800, AltMax = 400, Curva = 7, Seletor = 28;
+    const float Vao = 12, Fim = 10;      // espaço entre um dado e outro, e depois do último
 
     // ---------- estado ----------
     readonly Medidor medidor = new Medidor();
@@ -88,13 +89,25 @@ class Reator : Form
     double fase;
 
     // ---------- tela ----------
+    Vidro vidro;
+    Vidro.Placa placa;                   // o que está atrás, já desfocado; null = vidro liso
     IntPtr dc, dib, bits;
     Bitmap tela;
     Graphics g;
     Rectangle janela;
 
-    static readonly Color Fundo = Color.Black, Texto = Color.White, Apagado = Color.FromArgb(152, 152, 159);
-    static readonly Color Azul = Color.FromArgb(100, 210, 255), Ambar = Color.FromArgb(255, 159, 10), Vermelho = Color.FromArgb(255, 69, 58), Verde = Color.FromArgb(48, 209, 88);
+    static readonly Color Fundo = Color.Black, Tinta = Color.FromArgb(14, 16, 22);
+    // Cada cor tem duas versões: a do vidro escuro e a do vidro claro.
+    float claro;
+    Color Dupla(int escura, int clara) { return Mistura(Color.FromArgb(escura), Color.FromArgb(clara), claro); }
+    Color Texto { get { return Dupla(0xFFFFFF, 0x12141A); } }
+    Color Rotulo { get { return Dupla(0xDEE1E8, 0x3A3E48); } }
+    Color Apagado { get { return Dupla(0x98989F, 0x5F636E); } }
+    Color Azul { get { return Dupla(0x64D2FF, 0x0068D6); } }
+    Color Ambar { get { return Dupla(0xFFBA4F, 0x9A4F00); } }
+    Color Vermelho { get { return Dupla(0xFF7971, 0xC4281E); } }
+    Color Verde { get { return Dupla(0x4FDB77, 0x1A7F37); } }
+    Color Base { get { return Mistura(Tinta, Color.FromArgb(250, 250, 252), claro); } }
     readonly Font fTexto = Fonte("Segoe UI Variable Text", "Segoe UI"), fValor = Fonte("Segoe UI Variable Text Semibold", "Segoe UI Semibold");
     static readonly StringFormat Tipo = new StringFormat(StringFormat.GenericTypographic);
 
@@ -135,6 +148,7 @@ class Reator : Form
         var t = new Thread(CuidarDasBaterias) { IsBackground = true, Name = "baterias" };
         t.Start();
         new Thread(OuvirDiscord) { IsBackground = true, Name = "discord" }.Start();
+        vidro = new Vidro(Handle, S);
         Quadro();
         relogio.Start();
     }
@@ -237,6 +251,8 @@ class Reator : Form
         float dt = Math.Min(0.1f, (agora - ultimoTick) / 1000f);
         ultimoTick = agora;
 
+        // confere a cada quadro, e não só a cada medição: com um jogo na frente, o vidro para de ler a tela na hora
+        telaCheia = TelaCheia();
         Olhar();
         float destino = aberto ? 1 : 0;
         bool abrindo = abre != destino;
@@ -261,13 +277,22 @@ class Reator : Form
         AvisarBateriaBaixa();
         AvisarFpsSemPermissao();
         // sem animação, a faixa só é refeita quando algo muda
+        var nova = vidro.Pegar();
+        if (nova != null || telaCheia || vidro.Falhou)
+        {
+            if (placa != null) { placa.Dispose(); mudou = true; }
+            placa = telaCheia || vidro.Falhou ? null : nova;
+            if (placa != nova && nova != null) nova.Dispose();
+            mudou |= placa != null;
+        }
         if (!parado || mudou || sobre != sobreAntes || fps != fpsAntes || baterias != bateriasAntes || agora - ultimoDesenho > 5000 || agora < ultimoDesenho)
         {
             Desenhar();
             Mostrar();
             sobreAntes = sobre; fpsAntes = fps; bateriasAntes = baterias; ultimoDesenho = agora;
         }
-        int ritmo = mexe || arrastando ? 15 : atravessa ? 33 : parado ? 250 : telaCheia ? 66 : 33; // em jogo, metade dos quadros
+        vidro.Pedir(telaCheia ? Rectangle.Empty : janela);
+        int ritmo = mexe || arrastando ? 15 : atravessa || vidro.Mexendo && !telaCheia ? 33 : parado ? 250 : telaCheia ? 66 : 33; // em jogo, metade dos quadros
         if (relogio.Interval != ritmo) relogio.Interval = ritmo;
     }
 
@@ -317,20 +342,20 @@ class Reator : Form
         float x = Inicio();
         int f = fps;
         // fixa, guarda o lugar do FPS mesmo sem jogo, para nada sair do lugar
-        if (ligado[FPS] && (f >= 0 || fixo)) x = Juntar(l, x, "FPS", f >= 0 ? f.ToString() : "--", f >= 0 ? Texto : Apagado, fixo ? "000" : "00%");
+        if (ligado[FPS] && (f >= 0 || fixo)) x = Juntar(l, x, "FPS", f >= 0 ? f.ToString() : "--", f >= 0 ? Texto : Rotulo, fixo ? "000" : "00%");
         for (int i = 0; i < 3; i++)
             if (ligado[i]) x = Juntar(l, x, Curtos[i], Pct(valor[i]), Calor(i) >= 1 ? Cor(Calor(i)) : Texto);
         foreach (int item in LinhasDeBateria())
         {
             var b = bs[item - TECLADO];
-            Color c = (DateTime.Now - b.Quando).TotalMinutes > 12 ? Apagado
+            Color c = (DateTime.Now - b.Quando).TotalMinutes > 12 ? Rotulo
                     : b.Carregando ? Verde : b.Nivel <= 20 ? Vermelho : b.Nivel <= 35 ? Ambar : Texto;
             x = Juntar(l, x, Nomes[item], b.Nivel + "%", c);
         }
-        return x;
+        return l.Count > 0 ? x - Vao + Fim : x;
     }
 
-    float Inicio() { return Alt + 1 + 17 * mic; }
+    float Inicio() { return Alt + 3 + 18 * mic; }
 
     float Juntar(List<Trecho> l, float x, string nome, string val, Color cor, string minimo = "00%")
     {
@@ -338,7 +363,7 @@ class Reator : Form
         // largura mínima de dois dígitos, para a faixa não tremer a cada leitura
         float w = n + Math.Max(Medida(val, fValor), Medida(minimo, fValor));
         l.Add(new Trecho { Nome = nome, Valor = val, Cor = cor, X = x, W = n });
-        return x + w + 11;
+        return x + w + Vao;
     }
 
     float LarguraAlvo(float fimDaLinha)
@@ -357,6 +382,7 @@ class Reator : Form
     // ---------- desenho ----------
     void Desenhar()
     {
+        claro = placa != null ? placa.Claro : 0;
         var linha = new List<Trecho>();
         float fim = Montar(linha);
         alvoW = LarguraAlvo(fim); alvoH = AlturaAlvo();
@@ -374,40 +400,41 @@ class Reator : Form
         g.ResetTransform();
         g.ResetClip();
         g.SetClip(new Rectangle(0, 0, janela.Width, janela.Height));
+        g.TextRenderingHint = placa != null ? TextRenderingHint.ClearTypeGridFit : TextRenderingHint.AntiAliasGridFit; // o ClearType só funciona sobre fundo opaco
         g.Clear(Color.Transparent);
         g.ScaleTransform(S, S);
         g.TranslateTransform(sobraE, 0);
         areas.Clear();
         Area(CORPO, 0, 0, w, h);
 
-        using (var c = Contorno(w, h, Mix(Alt / 2, 16, ajuste)))
-        using (var b = new SolidBrush(Fundo)) g.FillPath(b, c);
+        DesenharVidro(w, h);
 
         Color cor = CorDaCarga();
         float meio = Alt / 2;
-        DesenharNucleo(cor);
-        Alerta(meio, meio);
         bool noInicio = fixo && lado > 1;    // no canto direito, os pontinhos ficam longe do X das janelas
+        float texto = abre * (1 - ajuste);
+        DesenharNucleo(cor, noInicio && texto > 0.5f ? 1 - texto * dicas : 1); // e tomam o lugar do anel
+        Alerta(meio, meio);
 
         // o texto só existe até a setinha: a faixa se abre como uma cortina
         var corte = g.Save();
         g.SetClip(new RectangleF(0, 0, w - 8 - (noInicio ? 0 : Mix(Mix(12, 21, abre), 27, preso)) * dicas, h), CombineMode.Intersect);
-        float texto = abre * (1 - ajuste);
         if (texto > 0.01f)
             foreach (var t in linha)
             {
-                Escrever(t.Nome, fTexto, Alfa(Apagado, texto), t.X, meio);
-                Escrever(t.Valor, fValor, Alfa(t.Cor, texto), t.X + t.W, meio);
+                EscreverNoVidro(t.Nome, fTexto, Rotulo, texto, t.X, meio);
+                EscreverNoVidro(t.Valor, fValor, t.Cor, texto, t.X + t.W, meio);
             }
         string so = NumeroDentro();
-        if (so != null && abre < 1) Escrever(so, fValor, Alfa(Texto, 1 - abre), Inicio(), meio);
+        if (so != null && abre < 1) EscreverNoVidro(so, fValor, Texto, 1 - abre, Inicio(), meio);
         g.Restore(corte);
 
         if (texto > 0.5f && dicas > 0.01f)
         {
             float onde = noInicio ? 9 : w - 28 + 9 * preso;
-            if (noInicio) using (var b = new SolidBrush(Alfa(Fundo, texto * dicas))) Disco(b, meio, meio, 11);
-            using (var b = new SolidBrush(Alfa(sobre == AJUSTES ? Texto : Apagado, texto * dicas)))
+            using (var b = new SolidBrush(Alfa(Base, texto * dicas * 0.45f)))
+            using (var c = Caixa(onde - 5, meio - 5, 18, 10, 5)) g.FillPath(b, c);
+            using (var b = new SolidBrush(Alfa(sobre == AJUSTES ? Texto : Rotulo, texto * dicas)))
                 for (int i = 0; i < 3; i++) Disco(b, onde + i * 4, meio, 1.1f);
             if (noInicio) Area(AJUSTES, 0, 0, Alt, Alt);
             else Area(AJUSTES, w - 33 + 9 * preso, 0, fixo ? 24 : 17, Alt);
@@ -417,11 +444,37 @@ class Reator : Form
         if (seta > 0.01f) DesenharSeta(w - 9 - 3 * ajuste, meio, seta);
     }
 
+    // Vidro fosco que acompanha o fundo, com um fio de luz na borda. Nos ajustes fica mais fechado, porque ali há mais o que ler.
+    void DesenharVidro(float w, float h)
+    {
+        float r = Mix(Alt / 2, 16, ajuste);
+        using (var c = Contorno(w, h, r))
+        {
+            if (placa != null)
+                using (var b = new TextureBrush(placa.Imagem, WrapMode.TileFlipXY)) // espelha se a faixa crescer antes da próxima leitura
+                {
+                    b.ScaleTransform(1 / S, 1 / S);
+                    b.TranslateTransform(placa.Onde.X - janela.X - sobraE * S, placa.Onde.Y - janela.Y);
+                    g.FillPath(b, c);
+                }
+            using (var b = new SolidBrush(Alfa(Base, placa != null ? 0.6f * ajuste : Mix(0.55f, 0.88f, ajuste)))) g.FillPath(b, c);
+        }
+        var estado = g.Save();
+        g.TranslateTransform(0.5f, 0.5f);
+        using (var c = Contorno(w - 1, h - 1, r - 0.5f))
+        using (var b = new LinearGradientBrush(new RectangleF(0, -1, 1, h + 2), Alfa(Color.White, 0.6f * (1 - preso)), Alfa(Color.White, 0.4f), 90f))
+        {
+            using (var pen = new Pen(b, 1)) g.DrawPath(pen, c);
+            if (claro > 0) using (var pen = new Pen(Alfa(Color.Black, 0.2f * claro), 1)) g.DrawPath(pen, c); // senão a borda some em página branca
+        }
+        g.Restore(estado);
+    }
+
     // O reator é desenhado quatro vezes maior e reduzido com filtro bom: sai liso mesmo com 20 px.
     const int Lado = 26, Comprido = 46, Fino = 4;
     Bitmap grande;
 
-    void DesenharNucleo(Color cor)
+    void DesenharNucleo(Color cor, float a)
     {
         int px = (int)Math.Round(Lado * S), py = px, larguraPx = (int)Math.Round(Comprido * S);
         if (grande == null) grande = new Bitmap(larguraPx * Fino, py * Fino, PixelFormat.Format32bppPArgb);
@@ -432,17 +485,32 @@ class Reator : Form
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             g.Clear(Color.Transparent);
             g.ScaleTransform(px * Fino / 26f, px * Fino / 26f);
+            if (placa == null) using (var b = new SolidBrush(Alfa(Base, 0.42f))) Disco(b, 13, 13, 10.6f); // sem o fosco, um apoio escuro
             Nucleo(13, 13, cor);
             if (mic > 0.01f) Microfone(33, 13);
         }
         g = fora;
         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-        g.DrawImage(grande, new RectangleF(0, 0, larguraPx / S, py / S), new RectangleF(0, 0, grande.Width, grande.Height), GraphicsUnit.Pixel);
+        float corte = a < 1 ? 26 : 0; // só o anel some; o microfone fica
+        if (a < 1) Imagem(grande, new RectangleF(0, 0, 26, 26), new Rectangle(0, 0, px * Fino, py * Fino), a);
+        Imagem(grande, new RectangleF(corte, 0, larguraPx / S - corte, py / S), new Rectangle((int)(corte / 26 * px * Fino), 0, grande.Width - (int)(corte / 26 * px * Fino), grande.Height), 1);
+    }
+
+    void Imagem(Bitmap b, RectangleF onde, Rectangle parte, float a)
+    {
+        if (a < 0.01f) return;
+        if (a > 0.99f) { g.DrawImage(b, onde, parte, GraphicsUnit.Pixel); return; }
+        using (var at = new ImageAttributes())
+        {
+            at.SetColorMatrix(new ColorMatrix { Matrix33 = a });
+            g.DrawImage(b, new[] { onde.Location, new PointF(onde.Right, onde.Top), new PointF(onde.Left, onde.Bottom) }, parte, GraphicsUnit.Pixel, at);
+        }
     }
 
     // Branco = aberto. Vermelho e riscado = mudo.
     void Microfone(float x, float y)
     {
+        if (placa == null) using (var b = new SolidBrush(Alfa(Base, 0.42f * mic))) Disco(b, x, y, 9);
         Color c = Alfa(Mistura(Texto, Vermelho, mudo), mic);
         using (var corpo = Caixa(x - 2.3f, y - 6.5f, 4.6f, 8, 2.3f))
         using (var b = new SolidBrush(c)) g.FillPath(b, corpo);
@@ -454,7 +522,10 @@ class Reator : Form
         }
         if (mudo < 0.01f) return;
         PointF de = new PointF(x - 5.2f, y - 5.6f), ate = new PointF(Mix(x - 5.2f, x + 5.2f, mudo), Mix(y - 5.6f, y + 5.2f, mudo));
-        using (var pen = new Pen(Fundo, 3.4f)) g.DrawLine(pen, de, ate);
+        // recorta em volta do risco, em vez de pintar de preto
+        g.CompositingMode = CompositingMode.SourceCopy;
+        using (var pen = new Pen(Alfa(Base, placa == null ? 0.42f * mic : 0), 3.4f)) g.DrawLine(pen, de, ate);
+        g.CompositingMode = CompositingMode.SourceOver;
         using (var pen = new Pen(c, 1.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawLine(pen, de, ate);
     }
 
@@ -468,7 +539,7 @@ class Reator : Form
             g.DrawArc(pen, x - R, y - R, 2 * R, 2 * R, -90, Math.Max(1, 360 * carga));
         using (var b = new SolidBrush(Alfa(cor, 0.9f)))
             Disco(b, x + 4.9f * (float)Math.Cos(fase), y + 4.9f * (float)Math.Sin(fase), 1.05f);
-        using (var b = new SolidBrush(Alfa(Color.White, 0.6f + 0.4f * sopro))) Disco(b, x, y, 2.2f + 0.5f * sopro);
+        using (var b = new SolidBrush(Alfa(Texto, 0.6f + 0.4f * sopro))) Disco(b, x, y, 2.2f + 0.5f * sopro);
     }
 
     void DesenharAjustes(float a, float w)
@@ -493,7 +564,7 @@ class Reator : Form
             int id = i < Itens ? i : i == Itens ? ANIMAR : i == Itens + 1 ? INICIAR : SAIR;
             if (sobre == id && emAjustes)
                 using (var c = Caixa(5, y, w - 10, LinhaAj, 8))
-                using (var b = new SolidBrush(Alfa(Color.White, a * 0.07f * realce))) g.FillPath(b, c);
+                using (var b = new SolidBrush(Alfa(Texto, a * 0.07f * realce))) g.FillPath(b, c);
             float m = y + LinhaAj / 2;
             Escrever(i < Itens ? Nomes[i] : i == Itens ? "Animações" : i == Itens + 1 ? "Abrir com o Windows" : "Fechar o Reator", fTexto, Alfa(Texto, a), 13, m);
             if (i < chave.Length) Interruptor(w - 39, m, chave[i], a);
@@ -508,9 +579,9 @@ class Reator : Form
     {
         float parte = (w - 26) / nomes.Length, m = y + 11;
         using (var c = Caixa(13, y, w - 26, 22, 7))
-        using (var b = new SolidBrush(Alfa(Color.FromArgb(40, 40, 43), a))) g.FillPath(b, c);
+        using (var b = new SolidBrush(Alfa(Texto, a * 0.10f))) g.FillPath(b, c);
         using (var c = Caixa(15 + parte * marca, y + 2, parte - 4, 18, 5.5f))
-        using (var b = new SolidBrush(Alfa(Color.FromArgb(99, 99, 102), a))) g.FillPath(b, c);
+        using (var b = new SolidBrush(Alfa(Dupla(0x636366, 0xFFFFFF), a))) g.FillPath(b, c);
         for (int i = 0; i < nomes.Length; i++)
         {
             float x = 13 + parte * i;
@@ -543,7 +614,7 @@ class Reator : Form
         double ang = Math.PI * (abre + 0.5 * ajuste);
         float cs = (float)Math.Cos(ang), sn = (float)Math.Sin(ang);
         Func<float, float, PointF> gira = delegate(float px, float py) { return new PointF(x + px * cs - py * sn, y + px * sn + py * cs); };
-        using (var pen = new Pen(Alfa(sobre == SETA ? Texto : Apagado, a), 1.3f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+        using (var pen = new Pen(Alfa(sobre == SETA ? Texto : Rotulo, a), 1.3f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
             g.DrawLines(pen, new[] { gira(-1.4f, -2.8f), gira(1.4f, 0), gira(-1.4f, 2.8f) });
         if (!fixo || emAjustes) Area(SETA, x - 7, 0, 19, Alt);
     }
@@ -556,7 +627,7 @@ class Reator : Form
         {
             var b = baterias[i - TECLADO];
             if (!b.Presente || b.Nivel < 0 || b.Nivel > 20 || b.Carregando) continue;
-            using (var f = new SolidBrush(Alfa(Fundo, 1 - abre * 2))) Disco(f, cx + 6.5f, cy - 6.5f, 3.6f);
+            using (var f = new SolidBrush(Alfa(Base, 0.7f * (1 - abre * 2)))) Disco(f, cx + 6.5f, cy - 6.5f, 3.6f);
             using (var f = new SolidBrush(Alfa(Ambar, 1 - abre * 2))) Disco(f, cx + 6.5f, cy - 6.5f, 2.4f);
             return;
         }
@@ -566,7 +637,7 @@ class Reator : Form
     void Interruptor(float x, float y, float t, float a)
     {
         using (var c = Caixa(x, y - 7.5f, 26, 15, 7.5f))
-        using (var b = new SolidBrush(Alfa(Mistura(Color.FromArgb(57, 57, 61), Verde, t), a))) g.FillPath(b, c);
+        using (var b = new SolidBrush(Alfa(Mistura(Dupla(0x4A4A50, 0xB4B7C0), Dupla(0x30D158, 0x2DA44E), t), a))) g.FillPath(b, c);
         using (var b = new SolidBrush(Alfa(Color.White, a))) Disco(b, x + 7.5f + 11 * t, y, 6.1f);
     }
 
@@ -575,9 +646,109 @@ class Reator : Form
     // Encaixa o texto no pixel inteiro; fora dele as letras borram.
     void Escrever(string s, Font f, Color c, float x, float y)
     {
+        if (placa == null) { EscreverNitido(s, f, c, (float)Math.Round(x * S), (float)Math.Round((y - f.GetHeight(96) / 2) * S)); return; }
         using (var b = new SolidBrush(c))
             g.DrawString(s, f, b, (float)Math.Round(x * S) / S, (float)Math.Round((y - f.GetHeight(96) / 2) * S) / S, Tipo);
     }
+
+    // Sombra macia só em volta das letras: o vidro continua claro e o número se lê até sobre uma página branca.
+    // Cada palavra é borrada uma vez e guardada.
+    readonly Dictionary<string, Bitmap> sombras = new Dictionary<string, Bitmap>();
+    int Margem { get { return (int)Math.Ceiling(5 * S); } }
+
+    void EscreverNoVidro(string s, Font f, Color c, float a, float x, float y)
+    {
+        string chaveSombra = (f == fValor ? "v" : "t") + s;
+        Bitmap b;
+        if (!sombras.TryGetValue(chaveSombra, out b)) sombras[chaveSombra] = b = Sombra(s, f);
+        float px = (float)Math.Round(x * S) - Margem, py = (float)Math.Round((y - f.GetHeight(96) / 2) * S) - Margem;
+        g.InterpolationMode = InterpolationMode.NearestNeighbor;
+        // no vidro claro a letra é escura e não precisa de sombra
+        Imagem(b, new RectangleF(px / S, py / S, b.Width / S, b.Height / S), new Rectangle(0, 0, b.Width, b.Height), a * (1 - claro) * (placa == null ? 1 : 0.5f));
+        Escrever(s, f, Alfa(c, a), x, y);
+    }
+
+    // O Windows só faz a letra nítida (ClearType) sobre fundo opaco. No vidro transparente, ela é desenhada à parte
+    // e cada subpixel vira cor e transparência: fica com a mesma nitidez.
+    readonly Dictionary<string, Bitmap> letras = new Dictionary<string, Bitmap>();
+
+    void EscreverNitido(string s, Font f, Color c, float px, float py)
+    {
+        string nome = (f == fValor ? "v" : "t") + (c.ToArgb() & 0xFFFFFF) + ":" + s;
+        Bitmap b;
+        if (!letras.TryGetValue(nome, out b))
+        {
+            if (letras.Count > 300) { foreach (var v in letras.Values) v.Dispose(); letras.Clear(); }
+            letras[nome] = b = Letra(s, f, c);
+        }
+        g.InterpolationMode = InterpolationMode.NearestNeighbor;
+        Imagem(b, new RectangleF((px - 2) / S, py / S, b.Width / S, b.Height / S), new Rectangle(0, 0, b.Width, b.Height), c.A / 255f);
+    }
+
+    Bitmap Letra(string s, Font f, Color c)
+    {
+        int w = (int)Math.Ceiling(Medida(s, f) * S) + 6, h = (int)Math.Ceiling(f.GetHeight(96) * S) + 2;
+        var b = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+        using (var gg = Graphics.FromImage(b))
+        {
+            gg.Clear(Color.Black);
+            gg.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            gg.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            gg.ScaleTransform(S, S);
+            gg.DrawString(s, f, Brushes.White, 2 / S, 0, Tipo);
+        }
+        var d = b.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
+        var p = new int[w * h];
+        Marshal.Copy(d.Scan0, p, 0, p.Length);
+        for (int i = 0; i < p.Length; i++)
+        {
+            int r = p[i] >> 16 & 255, v = p[i] >> 8 & 255, z = p[i] & 255, a = Math.Max(r, Math.Max(v, z));
+            p[i] = a << 24 | (c.R * r + Tinta.R * (a - r)) / 255 << 16 | (c.G * v + Tinta.G * (a - v)) / 255 << 8 | (c.B * z + Tinta.B * (a - z)) / 255;
+        }
+        Marshal.Copy(p, 0, d.Scan0, p.Length);
+        b.UnlockBits(d);
+        return b;
+    }
+
+    Bitmap Sombra(string s, Font f)
+    {
+        int m = Margem, w = (int)Math.Ceiling(Medida(s, f) * S) + 2 * m, h = (int)Math.Ceiling(f.GetHeight(96) * S) + 2 * m;
+        var b = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+        using (var gg = Graphics.FromImage(b))
+        {
+            gg.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            gg.ScaleTransform(S, S);
+            gg.DrawString(s, f, Brushes.Black, m / S, m / S, Tipo);
+        }
+        var d = b.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
+        var p = new int[w * h];
+        Marshal.Copy(d.Scan0, p, 0, p.Length);
+        for (int i = 0; i < p.Length; i++) p[i] = (int)((uint)p[i] >> 24);
+        int raio = Math.Max(1, (int)Math.Round(S));
+        for (int vez = 0; vez < 2; vez++) p = Borrar(Borrar(p, w, h, raio, 1, 0), w, h, raio, 0, 1);
+        for (int i = 0; i < p.Length; i++) p[i] = (int)((uint)Math.Min(165, p[i] * 2) << 24);
+        Marshal.Copy(p, 0, d.Scan0, p.Length);
+        b.UnlockBits(d);
+        return b;
+    }
+
+    static int[] Borrar(int[] p, int w, int h, int raio, int dx, int dy)
+    {
+        var r = new int[p.Length];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int soma = 0;
+                for (int k = -raio; k <= raio; k++)
+                {
+                    int i = x + k * dx, j = y + k * dy;
+                    if (i >= 0 && i < w && j >= 0 && j < h) soma += p[j * w + i];
+                }
+                r[y * w + x] = soma / (2 * raio + 1);
+            }
+        return r;
+    }
+
     float Medida(string s, Font f) { return g.MeasureString(s, f, PointF.Empty, Tipo).Width; }
 
     static GraphicsPath Caixa(float x, float y, float w, float h, float r)
@@ -611,7 +782,7 @@ class Reator : Form
         return v <= inicio ? 0 : v <= meio ? (v - inicio) / (meio - inicio) : 1 + Math.Min(1, (v - meio) / (fim - meio));
     }
 
-    static Color Cor(double calor) { return calor <= 1 ? Mistura(Azul, Ambar, (float)calor) : Mistura(Ambar, Vermelho, (float)calor - 1); }
+    Color Cor(double calor) { return calor <= 1 ? Mistura(Azul, Ambar, (float)calor) : Mistura(Ambar, Vermelho, (float)calor - 1); }
 
     Color CorDaCarga()
     {
@@ -819,7 +990,7 @@ class Reator : Form
         g = Graphics.FromImage(tela);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
     }
 
     void Mostrar()
@@ -864,6 +1035,9 @@ class Reator : Form
     [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
 
+    // Área de trabalho, Alt+Tab, Visão de Tarefas e menu Iniciar cobrem o monitor, mas não são jogo.
+    static readonly string[] DoWindows = { "Progman", "WorkerW", "XamlExplorerHostIslandWindow", "MultitaskingViewFrame", "ForegroundStaging", "Windows.UI.Core.CoreWindow" };
+
     // Só conta se for no monitor em que o Reator está.
     bool TelaCheia()
     {
@@ -871,7 +1045,7 @@ class Reator : Form
         if (h == IntPtr.Zero || !GetWindowRect(h, out c)) return false;
         if ((GetWindowLong(h, -16) & 0xC00000) == 0xC00000) return false;    // tem barra de título: é só uma janela maximizada
         var classe = new System.Text.StringBuilder(32); GetClassName(h, classe, 32);
-        if (classe.ToString() == "Progman" || classe.ToString() == "WorkerW") return false; // área de trabalho
+        if (Array.IndexOf(DoWindows, classe.ToString()) >= 0) return false;
         Rectangle m = Screen.FromPoint(Point.Round(centro)).Bounds;
         return c.L <= m.Left && c.T <= m.Top && c.R >= m.Right && c.B >= m.Bottom;
     }
@@ -904,11 +1078,29 @@ class Reator : Form
             r.valor[0] = c; r.valor[1] = gp; r.valor[2] = m; r.larg = 0; r.mic = 1; r.mudo = nome[0] % 2; r.abre = ab; r.perto = nome.EndsWith("mouse") || aj > 0; r.dicas = r.perto ? 1 : 0; r.some = nome.EndsWith("mouse") ? 1 : 0; r.ajuste = aj; r.aberto = ab > 0.5f; r.emAjustes = aj > 0.5f; r.fase = 1.2;
             for (int i = 0; i < r.chave.Length; i++) r.chave[i] = r.Marcado(i) ? 1 : 0;
             r.fixo = nome.Contains("fixo"); r.preso = r.fixo ? 1 : 0; r.canto = nome.Contains("esq") ? 0 : nome.Contains("centro") ? 1 : 2; r.lado = r.canto; r.Desenhar(); r.g.Flush(FlushIntention.Sync); r.Esmaecer();
-            using (var b = new Bitmap(r.janela.Width + 24, r.janela.Height + 24))
+            // o mesmo estado sobre página branca, tela escura, fundo colorido, metade de cada e, por último, sem desfoque (tela cheia)
+            int lw = r.janela.Width + 24, lh = r.janela.Height + 24;
+            using (var b = new Bitmap(lw, lh * 5))
             using (var gg = Graphics.FromImage(b))
+            using (var f = new Font("Segoe UI", 13, GraphicsUnit.Pixel))
+            using (var escuro = new SolidBrush(Color.FromArgb(24, 25, 28)))
+            using (var cores = new LinearGradientBrush(new Rectangle(0, 0, lw, lh), Color.FromArgb(255, 120, 60), Color.FromArgb(60, 90, 220), 0f))
             {
-                gg.Clear(Color.FromArgb(96, 104, 112));
-                gg.DrawImage(r.tela, new Rectangle(12, 12, r.janela.Width, r.janela.Height), new Rectangle(0, 0, r.janela.Width, r.janela.Height), GraphicsUnit.Pixel);
+                for (int k = 0; k < 5; k++)
+                {
+                    gg.ResetTransform(); gg.TranslateTransform(0, k * lh);
+                    gg.FillRectangle(k == 0 ? Brushes.White : k == 1 || k == 3 ? escuro : (Brush)cores, 0, 0, lw, lh);
+                    if (k == 3) gg.FillRectangle(Brushes.White, 0, 0, lw / 2, lh);
+                    for (int y = 2; y < lh - 10; y += 19) gg.DrawString("O texto de uma página qualquer passando por trás da faixa para ver se ainda dá para ler os números sem esforço nenhum aqui", f, k == 0 ? Brushes.Black : Brushes.Gainsboro, new RectangleF(4, y, 2000, 20));
+                    gg.Flush(FlushIntention.Sync);
+                    var p = new int[lw * lh];
+                    var d = b.LockBits(new Rectangle(0, k * lh, lw, lh), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+                    Marshal.Copy(d.Scan0, p, 0, p.Length); b.UnlockBits(d);
+                    r.placa = k == 4 ? null : Vidro.Exemplo(p, lw, lh, new Rectangle(r.janela.X - 12, r.janela.Y - 12, lw, lh));
+                    r.Desenhar(); r.g.Flush(FlushIntention.Sync); r.Esmaecer();
+                    gg.DrawImage(r.tela, new Rectangle(12, 12, r.janela.Width, r.janela.Height), new Rectangle(0, 0, r.janela.Width, r.janela.Height), GraphicsUnit.Pixel);
+                }
+                r.placa = null;
                 b.Save(Path.Combine(pasta, nome + ".png"), ImageFormat.Png);
             }
         };

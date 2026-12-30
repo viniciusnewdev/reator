@@ -4,7 +4,7 @@ param([string]$Fotos)
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $comum = '/nologo', '/nowarn:1690', '/optimize+', '/platform:x64', '/target:winexe', '/codepage:65001', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll',
          "/win32manifest:$PSScriptRoot\src\app.manifest"
-$fontes = "$PSScriptRoot\src\Sensores.cs", "$PSScriptRoot\src\Baterias.cs", "$PSScriptRoot\src\Discord.cs", "$PSScriptRoot\src\Quadros.cs", "$PSScriptRoot\src\QuadrosWindows.cs", "$PSScriptRoot\src\Reator.cs"
+$fontes = "$PSScriptRoot\src\Sensores.cs", "$PSScriptRoot\src\Baterias.cs", "$PSScriptRoot\src\Discord.cs", "$PSScriptRoot\src\Quadros.cs", "$PSScriptRoot\src\QuadrosWindows.cs", "$PSScriptRoot\src\Vidro.cs", "$PSScriptRoot\src\Reator.cs"
 if ($Fotos) {
     $exe = Join-Path $Fotos 'fotos.exe'
     & $csc $comum /define:FOTO "/out:$exe" $fontes

@@ -4,7 +4,9 @@ Um medidor de PC que cabe em uma linha: uso da CPU, da GPU e da memória, FPS do
 
 ![O Reator abrindo, com os números mudando, e fechando](imagens/reator.png)
 
-O anel enche conforme o PC trabalha: azul quando está tranquilo, laranja e vermelho quando aperta. O resto fica em preto, branco e cinza, e só ganha cor quando algo pede atenção.
+O anel enche conforme o PC trabalha: azul quando está tranquilo, laranja e vermelho quando aperta. O resto só ganha cor quando algo pede atenção.
+
+O fundo é um vidro fosco: deixa passar as cores do que está atrás e fica claro ou escuro junto com a tela, para os números continuarem fáceis de ler.
 
 ## Baixar
 
@@ -24,13 +26,13 @@ O programa não tem assinatura digital, que é paga. Por isso o Windows pode avi
 
 ![No modo Fixo, a faixa sai da borda de cima do monitor](imagens/fixo.png)
 
-<img src="imagens/ajustes.png" width="208" alt="Ajustes: ligar e desligar cada item, escolher entre móvel e fixo e o lugar na tela, as animações e a abertura com o Windows">
+<img src="imagens/ajustes.png" width="228" alt="Ajustes: ligar e desligar cada item, escolher entre móvel e fixo e o lugar na tela, as animações e a abertura com o Windows">
 
 ## Leve
 
-No meu PC (Ryzen 5 5600G), usa cerca de 0,1% de CPU e 40 MB de memória. Quando um jogo ou vídeo ocupa a tela inteira, a animação cai para metade dos quadros.
+No meu PC (Ryzen 5 5600G), usa cerca de 0,1% de CPU e de 80 a 100 MB de memória. Quando um jogo ou vídeo ocupa a tela inteira, a animação cai para metade dos quadros e o vidro fica liso, sem desfoque.
 
-Ele não acessa a internet. A bateria é lida só com perguntas, sem gravar nada nos aparelhos.
+Ele não acessa a internet. Para fazer o vidro, lê só o pedaço da tela atrás da faixa, que fica na memória e nunca é salvo. Com um jogo ou vídeo em tela cheia, essa leitura para. A bateria é lida só com perguntas, sem gravar nada nos aparelhos.
 
 ## O que funciona em cada PC
 
