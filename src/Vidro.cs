@@ -28,6 +28,7 @@ class Vidro
     Receber recebe;                      // guardado aqui para o coletor de lixo não levar embora
     int[] lido = new int[0], antes = new int[0];
     int lw, lh;
+    Rectangle parte;                     // o pedaço que interessa, dentro do que a lupa lê
     bool chegou;
 
     public volatile bool Mexendo;        // algo muda atrás do vidro
@@ -61,9 +62,9 @@ class Vidro
         {
             if (!MagInitialize()) { Falhou = true; return; }
             IntPtr casa = CreateWindowEx(0x80000, "Static", "", unchecked((int)0x80000000), 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-            IntPtr lupa = CreateWindowEx(0, "Magnifier", "", 0x50000000, 0, 0, 0, 0, casa, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            IntPtr lupa = IntPtr.Zero;
+            Size tamanho = Size.Empty;   // o da lupa atual
             recebe = Guardar;
-            if (lupa == IntPtr.Zero || !MagSetImageScalingCallback(lupa, recebe) || !MagSetWindowFilterList(lupa, 0, 1, new[] { dona })) { Falhou = true; return; }
 
             Rectangle ultimo = Rectangle.Empty;
             int quietas = 0, erros = 0;
@@ -83,8 +84,27 @@ class Vidro
                 if (r.Width < 1 || r.Height < 1) { acorda.WaitOne(200); continue; }
 
                 chegou = false;
-                SetWindowPos(lupa, IntPtr.Zero, 0, 0, r.Width, r.Height, 0x14);
-                bool leu = MagSetWindowSource(lupa, new Canto { L = r.Left, T = r.Top, R = r.Right, B = r.Bottom }) && chegou && lw == r.Width && lh == r.Height;
+                // Nunca redimensione a lupa: ao crescer, o Windows copia além da imagem antiga e derruba o programa.
+                // Criar outra é seguro, mas caro: ela tem folga, e só é trocada se a faixa não couber ou, já parada, se sobrar demais.
+                Rectangle tela = Screen.FromRectangle(r).Bounds;
+                var justo = new Size(Math.Min(tela.Width, Degrau(r.Width, 128)), Math.Min(tela.Height, Degrau(r.Height, 64)));
+                bool cabe = r.Width <= tamanho.Width && r.Height <= tamanho.Height && tamanho.Width <= tela.Width && tamanho.Height <= tela.Height;
+                if (!cabe || quietas > 8 && tamanho != justo)
+                {
+                    if (!cabe && !tamanho.IsEmpty) // crescendo: dobra, para não trocar de novo no próximo quadro
+                    {
+                        if (r.Width > tamanho.Width) justo.Width = Math.Min(tela.Width, Math.Max(justo.Width, 2 * tamanho.Width));
+                        if (r.Height > tamanho.Height) justo.Height = Math.Min(tela.Height, Math.Max(justo.Height, 2 * tamanho.Height));
+                    }
+                    if (lupa != IntPtr.Zero) DestroyWindow(lupa);
+                    lupa = CreateWindowEx(0, "Magnifier", "", 0x50000000, 0, 0, justo.Width, justo.Height, casa, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+                    bool pronta = lupa != IntPtr.Zero && MagSetImageScalingCallback(lupa, recebe) && MagSetWindowFilterList(lupa, 0, 1, new[] { dona });
+                    tamanho = pronta ? justo : Size.Empty;
+                }
+                // lê o tamanho da lupa, sem sair do monitor, e guarda só o pedaço pedido
+                int ox = Math.Min(r.Left, tela.Right - tamanho.Width), oy = Math.Min(r.Top, tela.Bottom - tamanho.Height);
+                parte = new Rectangle(r.Left - ox, r.Top - oy, r.Width, r.Height);
+                bool leu = !tamanho.IsEmpty && MagSetWindowSource(lupa, new Canto { L = ox, T = oy, R = ox + tamanho.Width, B = oy + tamanho.Height }) && chegou;
                 if (!leu)
                 {
                     Mexendo = false;
@@ -118,11 +138,14 @@ class Vidro
         catch (EntryPointNotFoundException) { Falhou = true; }
     }
 
+    static int Degrau(int v, int passo) { return (v + passo - 1) / passo * passo; }
+
     bool Guardar(IntPtr h, IntPtr origem, Cabecalho c, IntPtr destino, Cabecalho cd, Canto a, Canto b, IntPtr regiao)
     {
-        lw = (int)c.W; lh = (int)c.H;
+        if (parte.Right > c.W || parte.Bottom > c.H) return true; // veio menor que o pedido: "chegou" continua falso
+        lw = parte.Width; lh = parte.Height;
         if (lido.Length != lw * lh) lido = new int[lw * lh];
-        for (int y = 0; y < lh; y++) Marshal.Copy(new IntPtr(origem.ToInt64() + c.Inicio + (long)y * c.Passo), lido, y * lw, lw);
+        for (int y = 0; y < lh; y++) Marshal.Copy(new IntPtr(origem.ToInt64() + c.Inicio + (long)(y + parte.Y) * c.Passo + parte.X * 4L), lido, y * lw, lw);
         chegou = true;
         return true;
     }
@@ -218,5 +241,5 @@ class Vidro
     [DllImport("Magnification.dll")] static extern bool MagSetWindowSource(IntPtr h, Canto r);
     [DllImport("Magnification.dll")] static extern bool MagSetWindowFilterList(IntPtr h, int modo, int n, IntPtr[] l);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowEx(int ex, string classe, string t, int estilo, int x, int y, int w, int h, IntPtr pai, IntPtr menu, IntPtr inst, IntPtr p);
-    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr depois, int x, int y, int w, int he, int f);
+    [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr h);
 }

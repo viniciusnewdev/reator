@@ -958,7 +958,13 @@ class Reator : Form
     {
         var l = new List<string> { "x=" + (int)centro.X, "y=" + (int)centro.Y, "aberto=" + (aberto ? 1 : 0), "animar=" + (semMovimento ? 0 : 1), "fixo=" + (fixo ? 1 : 0), "canto=" + canto };
         for (int i = 0; i < Itens; i++) l.Add(Chaves[i] + "=" + (ligado[i] ? 1 : 0));
-        try { File.WriteAllLines(Arquivo, l.ToArray()); }
+        // grava ao lado e troca no fim: se o programa cair no meio, as preferências antigas continuam lá
+        string novo = Arquivo + ".novo";
+        try
+        {
+            File.WriteAllLines(novo, l.ToArray());
+            if (File.Exists(Arquivo)) File.Replace(novo, Arquivo, null); else File.Move(novo, Arquivo);
+        }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
     }
